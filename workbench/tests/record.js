@@ -101,7 +101,7 @@ const PARTS = {
   },
   async stability(name, minutes) {
     const dir = folder('stability'), file = path.join(dir, 'result.json'), { code, text } = await run(process.execPath, ['tests/system/soak.js', linuxTree(), path.join(dir, 'data'), String(minutes), '10', file]); keep('stability.txt', text); keep('stability.json', fs.readFileSync(file, 'utf8')); const r = json(file)
-    return { about: 'Long run, ten tables with the real solver', where: LINUX, code, minutes: r.minutes, tables: r.tables, hands: r.totals.hands, decisions: r.totals.decisions, late: r.totals.late, problems: r.problems.length, decisionTimeMs: r.decisionTimeMs }
+    return { about: 'Long run, ten tables with the real solver', where: LINUX, code, minutes: r.minutes, tables: r.tables, hands: r.totals.hands, decisions: r.totals.decisions, over: r.decisionTimeMs.over, late: r.totals.late, problems: r.problems.length, decisionTimeMs: r.decisionTimeMs }
   },
   endurance: (name, minutes) => endurance(name, minutes, linuxTree, LINUX),
   'windows-endurance': (name, minutes) => endurance(name, minutes, () => path.join(build, 'program'), WINE),
@@ -117,12 +117,12 @@ async function endurance(name, minutes, program, where) {
   const { code, text } = await run(process.execPath, ['tests/system/stability.js', ...(begun ? [dir, '--continue'] : [program(), dir, '--minutes', String(minutes)])]); keep(name + '.log.txt', text)
   const r = fs.existsSync(path.join(dir, 'result.json')) ? json(path.join(dir, 'result.json')) : null; if (!r || !(r.complete || r.gaveUp)) throw new Error('The long run is not finished' + (r ? ', ' + r.playedMinutes + ' of ' + r.plannedMinutes + ' minutes are played' : ': ' + text.trim().split('\n').at(-1)) + '. The same call goes on with it.')
   keep(name + '.json', fs.readFileSync(path.join(dir, 'result.json'), 'utf8')); keep(name + '.txt', fs.readFileSync(path.join(dir, 'result.txt'), 'utf8')); keep(name + '.journal.jsonl', fs.readFileSync(path.join(dir, 'journal.jsonl'), 'utf8'))
-  return { about: 'Long run, ' + r.tables + (r.tables === 1 ? ' table: ' : ' tables: ') + r.verdict, where, code, minutes: r.playedMinutes, tables: r.tables, hands: r.hands, decisions: r.decisions, late: r.late.unasked, verdict: r.verdict, limits: Object.fromEntries(r.limits.map((l) => [l.id, l.verdict])), decisionTimeMs: r.decisionTimes, memory: r.memory.service, interruptions: r.interruptions.length }
+  return { about: 'Long run, ' + r.tables + (r.tables === 1 ? ' table: ' : ' tables: ') + r.verdict, where, code, minutes: r.playedMinutes, tables: r.tables, hands: r.hands, decisions: r.decisions, over: r.over?.unasked, never: r.never?.unasked, late: r.late.unasked, verdict: r.verdict, limits: Object.fromEntries(r.limits.map((l) => [l.id, l.verdict])), decisionTimeMs: r.decisionTimes, memory: r.memory.service, interruptions: r.interruptions.length }
 }
 async function windows(name, more, about) {
   const dir = folder(name), file = path.join(dir, 'result.json'), { code, text } = await run(process.execPath, ['tests/system/windows.js', path.join(build, 'release'), path.join(dir, 'pc'), '--tables', '10', '--out', file, ...more]); keep(name + '.txt', text); keep(name + '.json', fs.readFileSync(file, 'utf8'))
-  const r = json(file), play = r.results.find((x) => /tables play/.test(x.name)), { hands, decisions, late, p50, p95, max } = (play && play.detail) || {}
-  return { about, where: WINE, code, passed: r.passed, total: r.passed + r.failed + r.notRun, skipped: 0, tables: r.tables, minutes: play && +(play.seconds / 60).toFixed(1), hands, decisions, late, decisionTimeMs: { p50, p95, max } }
+  const r = json(file), play = r.results.find((x) => /tables play/.test(x.name)), { hands, decisions, over, late, p50, p95, max } = (play && play.detail) || {}
+  return { about, where: WINE, code, passed: r.passed, total: r.passed + r.failed + r.notRun, skipped: 0, tables: r.tables, minutes: play && +(play.seconds / 60).toFixed(1), hands, decisions, over, late, decisionTimeMs: { p50, p95, max } }
 }
 
 ;(async () => {

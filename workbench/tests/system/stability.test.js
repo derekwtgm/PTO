@@ -4,7 +4,7 @@
 // is in stability-run.test.js.
 const test = require('node:test'), assert = require('node:assert/strict'), fs = require('node:fs'), os = require('node:os'), path = require('node:path'), { spawn } = require('node:child_process')
 const { Journal, put, get, hold, copy } = require('./stability-files.js'), { GAMES, STEPS, makePlan, allows } = require('./stability-plan.js'), { Watch } = require('./stability-watch.js'), { progressOf, notesOf, memoryOf, resultOf, told } = require('./stability-result.js'), { steps, NotTested, buildLiar } = require('./stability-steps.js'), { windowsName, inWine, claim, proc, WindowsHost } = require('./stability-host.js')
-const { Run } = require('./stability.js'), { Times, CLASSES } = require('./audit.js'), config = require('../../app/service/config.js')
+const { Run } = require('./stability.js'), { Times, CLASSES } = require('./audit.js'), config = require('../../app/service/config.js'), REPORT = path.join(__dirname, '../../docs/report/of-stability.js')
 
 const folder = fs.mkdtempSync(path.join(process.env.EMW_TEST_DIR || os.tmpdir(), 'long run & test ')), place = (name) => path.join(folder, name)
 test.after(() => fs.rmSync(folder, { recursive: true, force: true, maxRetries: 5 }))
@@ -215,8 +215,53 @@ test('whatever goes wrong makes exactly its limit fail, and never the word "pass
 })
 
 test('answers that are late while the solver was held up on purpose are told, but not held against the app', () => {
+  assert.deepEqual(resultOf(checkedRun()).limits, resultOf(goodRun()).limits)
   const x = goodRun(), { at } = x.lines.find((l) => l.t === 'step' && l.kind === 'freeze-solver'); for (let i = 0; i < 500; i++) x.checked[1].notes.push({ code: 'late:late', time: at + 1, table: 1 })
   const r = resultOf(x); assert.deepEqual(failed(r), []); assert.deepEqual(r.late, { unasked: 0, onPurpose: 500 }); assert.equal(r.shareInTime.withoutFaults, '100 %'); assert.notEqual(r.shareInTime.withAll, '100 %'); assert.match(r.limits.find((l) => l.id === 'time').value, /^100 %; 0 late answers, and 500 more while something was done to the app on purpose$/)
+})
+
+/** The same run, checked by the present version of audit.js: it also says which decisions a table had to wait for longer than the limit, and which never came. */
+function checkedRun() { const x = goodRun(); for (const r of x.checked) { r.counts.never = 0; r.waits = { slow: [], never: [] } } return x }
+/** One more decision of a session that took so long, or one that never came. to: when it was over. */
+const waited = (x, n, to, ms, never = false) => {
+  const r = x.checked[n], item = { table: 2, hand: 7, from: to - ms, to, ms, tries: 1 + Math.ceil(ms / 1500) }; r.counts.late += Math.floor(ms / 1500); if (never) { r.counts.never++; r.waits.never.push({ ...item, atLeast: true }); return }
+  const times = new Times(r.times); times.add(ms); r.times = times.toJSON(); r.counts.decisions++; r.waits.slow.push(item)
+}
+
+test('decisions that took longer than the limit, those that never came and answers that were thrown away: each has its own number', () => {
+  const x = checkedRun(), end = x.lines.at(-1).at, all = x.checked.length * 10000, time = (r) => r.limits.find((l) => l.id === 'time'), late = (n) => { for (let i = 0; i < n; i++) x.checked[1].notes.push({ code: 'late:late', time: end + 5000, table: 2 }) }
+  // a hundred answers came too late, but all for one decision: that is one decision which was not in time, and its whole time is the longest one
+  late(100); waited(x, 1, end, 154900); let r = resultOf(x); assert.deepEqual(failed(r), []); assert.deepEqual([r.over, r.never, r.late, r.decisionTimes.max, r.decisionTimes.over, 'lastTryOnly' in r.decisionTimes], [{ unasked: 1, onPurpose: 0 }, { unasked: 0, onPurpose: 0 }, { unasked: 100, onPurpose: 0 }, 154900, 1, false])
+  assert.equal(time(r).value, Math.floor(all / (all + 1) * 1e5) / 1e3 + ' %; 1 decision took longer; 100 late answers, and 0 more while something was done to the app on purpose'); assert.deepEqual([r.games[1].over, r.games[1].never, r.games[0].over], [1, 0, 0])
+  assert.match(told(r), /longest 154,900; longer than 1,500 ms: 1, never came: 0; answers that came too late and were not used: 100\nwaited long: game1 \| table 2 \| hand 7 \| 154,900 ms \| 105 tries\n/)
+  // one single answer came too late and the decision never came: exactly as long as the limit, and still nothing that was done on purpose
+  { const y = checkedRun(); waited(y, 0, end, 1500, true); assert.deepEqual([resultOf(y).never, resultOf(y).longestWaits[0].onPurpose], [{ unasked: 1, onPurpose: 0 }, false]) }
+  // at most one of a thousand may be longer or never come
+  waited(x, 0, end, 4500, true); r = resultOf(x); assert.deepEqual([r.never.unasked, r.decisions], [1, all + 1]); assert.match(time(r).value, /; 1 decision took longer; 1 decision never came; 100 late/); assert.match(told(r), /game0 \| table 2 \| hand 7 \| at least 4,500 ms \| never came/)
+  for (const never of [false, true]) { const y = checkedRun(), most = all / 1000; for (let i = 0; i < most; i++) waited(y, 2, end, 1600, never); assert.equal(time(resultOf(y)).verdict, 'passed'); for (let i = 0; i < 2; i++) waited(y, 2, end, 1600, never); assert.deepEqual(failed(resultOf(y)), ['time']) }
+  // what an older version has checked: there nobody knows for how many decisions the late answers came, and the times are those of the last tries
+  const old = resultOf(goodRun()); assert.equal(old.decisionTimes.lastTryOnly, all); assert.ok(told(old).includes('\nof ' + all.toLocaleString('en-US') + ' decisions an older version has recorded only how long the last try took'))
+})
+
+test('the stability report tells the same numbers, and says what is not known about an older run', { skip: !fs.existsSync(REPORT) && 'the source package has no docs/report' }, () => {
+  const { stability: report } = require(REPORT), x = checkedRun(), end = x.lines.at(-1).at, old = resultOf(goodRun()); let r; for (let i = 0; i < 100; i++) x.checked[1].notes.push({ code: 'late:late', time: end + 5000, table: 2 }); waited(x, 1, end, 154900); waited(x, 0, end, 4500, true)
+  x.checked[0].seen = { street: { flop: 1 }, action: { call: 1 }, solver: { 5.41: 1 }, aim: { chips: 1 }, adapted: 1 }; r = resultOf(x); const tables = report([{ name: 'New', result: r, samples: [] }, { name: 'Old', result: old, samples: [] }]), rows = Object.fromEntries([...tables['table.stability.numbers'].matchAll(/<tr>(.*?)<\/tr>/gs)].map(([, row]) => [...row.matchAll(/<t[dh][^>]*>(.*?)<\/t[dh]>/gs)].map((c) => c[1])).filter((c) => c.length === 3).map(([k, ...v]) => [k, v]))
+  assert.deepEqual([rows['What was measured'], rows.Longest, rows['Decisions longer than 1,500 ms'], rows['Decisions that never came after a late answer'], rows['Late answers, thrown away and asked again']], [['the whole decision', 'only the last try of each decision'], ['154,900 ms', '1,199 ms'], ['1', 'not known'], ['1', '0'], ['100', '0']])
+})
+
+test('a decision that took long because of what was done on purpose: only when the solver was disturbed at that time, and nearly all of the wait lies in it', () => {
+  const step = (x, kind) => { const from = x.lines.find((l) => l.t === 'step' && l.kind === kind).at; return { from, to: x.lines.find((l) => l.t === 'stepped' && l.at > from).at } }
+  for (const [kind, before, after, own] of [['freeze-solver', 100, 1000, true], ['freeze-solver', 1400, 1000, true], ['freeze-solver', 6000, 1000, false], ['lie', 100, 1900, true], ['kill-solver', 100, 1900, true], ['pause', 100, 1900, false], ['burst', 100, 1900, false], ['stop', 100, 1900, false]]) for (const never of [false, true]) {
+    const x = checkedRun(), { from } = step(x, kind); waited(x, 1, from + after, before + after + 700, never); Object.assign(x.checked[1].waits[never ? 'never' : 'slow'][0], { from: from - before }); const r = resultOf(x), name = never ? 'never' : 'over', other = never ? 'over' : 'never', where = kind + ' ' + before
+    assert.deepEqual([r[name], r[other]], [{ unasked: own ? 0 : 1, onPurpose: own ? 1 : 0 }, { unasked: 0, onPurpose: 0 }], where); assert.equal(r.shareInTime.withoutFaults === '100 %', own, where); assert.notEqual(r.shareInTime.withAll, '100 %'); assert.equal(r.longestWaits[0].onPurpose, own)
+  }
+  // more slow decisions than the check has written down one by one: the rest counts as not on purpose
+  const x = checkedRun(); for (let i = 0; i < 5; i++) waited(x, 1, step(x, 'freeze-solver').from + 1000, 1600); x.checked[1].waits.slow.length = 2; assert.deepEqual(resultOf(x).over, { unasked: 3, onPurpose: 2 })
+})
+
+test('the app says that the PC was asleep: that is no fault when the whole computer stood still, and one when only the app did', () => {
+  const x = checkedRun(), at = x.lines.find((l) => l.t === 'sample' && l.n === 1).at, note = { code: 'asleep', time: at + 300, table: 1 }; x.checked[1].notes.push(note); assert.deepEqual(failed(resultOf(x)), ['unasked'])
+  x.lines.splice(x.lines.findIndex((l) => l.at > at), 0, { t: 'gap', at, ms: 60000 }); assert.deepEqual(failed(resultOf(x)), []); note.time = at - 61000; assert.deepEqual(failed(resultOf(x)), ['unasked'])
 })
 
 test('what could not be tried says "not tested", and an unfinished run is not a passed one', () => {

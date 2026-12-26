@@ -10,6 +10,7 @@ const { HandLedger } = require('../../app/engine/hand-ledger.js')
 const LIMIT_MS = 1500, SEATS = 8, EXAMPLES = 40, NOTES = 5000
 const MEMORY = 20                        // so many hands of a table are remembered: a game can go on from a save that is a little older than its history
 const CLOCK_MS = 1000                    // a computer corrects its clock now and then; smaller steps back are nobody's fault
+const EARLY_MS = 5                       // so much earlier than it was told a timer of the app may end, so an answer can be too late a little before the limit
 const OLD_CHIPS = 8000000                // with more chips at the table solver 5.39 is not asked any more
 const STREETS = ['preflop', 'flop', 'turn', 'river'], BOARD = { preflop: 0, flop: 3, turn: 4, river: 5 }
 const NAME = /^(\d{4}-\d\d-\d\d_\d{6}_[0-9a-f]{8})(?:-(\d{1,4}))?\.jsonl$/
@@ -53,6 +54,7 @@ const KINDS = Object.freeze({
   'after-end': ['file', 'something was written after the end of the session'],
   'no-end': ['file', 'the end of the session is missing'],
   'wrong-time': ['file', 'a time that cannot be true'],
+  'wrong-wait': ['file', 'the time of a decision, or the number of its tries, does not fit what was noted before it'],
   'wrong-event': ['file', 'something happened that cannot have happened at this moment'],
   'wrong-totals': ['file', 'the numbers at the end of the session do not fit its lines'],
 })
@@ -109,11 +111,15 @@ const kindOf = (value) => RANKING[Math.floor(value / 13 ** 5)]
 
 // ---- times
 
-/** How long decisions took: how many in each whole millisecond, the exact sum and the longest. Small also after a million of them. */
+/**
+ * How long decisions took: how many in each whole millisecond, the exact sum and the longest. Small also after a million of them.
+ * Until 26 December 2026 the app wrote down only how long the last try of a decision took. old: how many such times are among these. longer: how many of those decisions took longer than the limit all the
+ * same, because answers that came too late were noted before them. How long they really took is not known.
+ */
 class Times {
-  constructor(saved = null) { this.steps = new Map(saved ? saved.steps : []); this.count = saved ? saved.count : 0; this.sum = saved ? saved.sum : 0; this.max = saved ? saved.max : 0 }
-  add(ms) { const step = Math.max(0, Math.round(ms)); this.steps.set(step, (this.steps.get(step) || 0) + 1); this.count++; this.sum += ms; this.max = Math.max(this.max, ms) }
-  join(other) { for (const [step, n] of other.steps) this.steps.set(step, (this.steps.get(step) || 0) + n); this.count += other.count; this.sum += other.sum; this.max = Math.max(this.max, other.max); return this }
+  constructor(saved = null) { this.steps = new Map(saved ? saved.steps : []); for (const k of ['count', 'sum', 'max', 'old', 'longer']) this[k] = saved?.[k] || 0 }
+  add(ms, { old = false, longer = false } = {}) { const step = Math.max(0, Math.round(ms)); this.steps.set(step, (this.steps.get(step) || 0) + 1); this.count++; this.sum += ms; this.max = Math.max(this.max, ms); if (old) this.old++; if (longer) this.longer++ }
+  join(other) { for (const [step, n] of other.steps) this.steps.set(step, (this.steps.get(step) || 0) + n); for (const k of ['count', 'sum', 'old', 'longer']) this[k] += other[k]; this.max = Math.max(this.max, other.max); return this }
   /** The time within which this share of all decisions was made. */
   within(share) {
     let left = Math.max(1, Math.ceil(this.count * share))
@@ -121,8 +127,8 @@ class Times {
     return null
   }
   above(ms) { let n = 0; for (const [step, k] of this.steps) if (step > ms) n += k; return n }
-  view() { return { count: this.count, average: this.count ? Math.round(this.sum / this.count * 10) / 10 : null, median: this.within(0.5), p95: this.within(0.95), p99: this.within(0.99), max: this.count ? Math.round(this.max * 10) / 10 : null, over: this.above(LIMIT_MS) } }
-  toJSON() { return { steps: [...this.steps].sort((a, b) => a[0] - b[0]), count: this.count, sum: this.sum, max: this.max } }
+  view() { return { count: this.count, average: this.count ? Math.round(this.sum / this.count * 10) / 10 : null, median: this.within(0.5), p95: this.within(0.95), p99: this.within(0.99), max: this.count ? Math.round(this.max * 10) / 10 : null, over: this.above(LIMIT_MS) + this.longer, ...(this.old ? { lastTryOnly: this.old } : {}) } }
+  toJSON() { return { steps: [...this.steps].sort((a, b) => a[0] - b[0]), count: this.count, sum: this.sum, max: this.max, ...(this.old ? { old: this.old, longer: this.longer } : {}) } }
 }
 
 /** Adds the numbers of one plain object to another, also deeper inside. */
@@ -136,7 +142,7 @@ function add(to, from) {
 const same = (a, b) => a.length === b.length && a.every((x, i) => x === b[i]), sum = (list) => list.reduce((a, b) => a + b, 0)
 const isCount = (x) => Number.isSafeInteger(x) && x >= 0, isCard = (c) => isCount(c) && c < 52, isList = Array.isArray
 const wellFormed = {
-  decision: (d) => [d.id, d.table, d.hand, d.seat, d.pot, d.bb, d.amount, d.paid].every(isCount) && [d.cards, d.board, d.choices].every(isList) && STREETS.includes(d.street) && typeof d.type === 'string' && (d.ms === null || Number.isFinite(d.ms)) && Number.isFinite(d.time),
+  decision: (d) => [d.id, d.table, d.hand, d.seat, d.pot, d.bb, d.amount, d.paid].every(isCount) && [d.cards, d.board, d.choices].every(isList) && STREETS.includes(d.street) && typeof d.type === 'string' && (d.ms === null || Number.isFinite(d.ms)) && (d.ms === null || d.tries === undefined || (isCount(d.tries) && Number.isFinite(d.lastMs))) && Number.isFinite(d.time),
   hand: (h) => [h.table, h.hand, h.sb, h.bb, h.ante, h.straddle, h.dealer, h.pot, h.rake].every(isCount) && [h.board, h.players, h.actions, h.winners].every(isList) && h.players.length > 1 && h.players.every((p) => [p.seat, p.before, p.ante, p.blind, p.stack].every(isCount) && p.seat < SEATS && isList(p.cards)) &&
     h.actions.every((a) => [a.seat, a.amount, a.paid].every(isCount) && STREETS.includes(a.street)) && h.winners.every((w) => [w.seat, w.amount].every(isCount)) && [h.startedAt, h.endedAt].every(Number.isFinite) && typeof h.text === 'string',
   event: (e) => typeof e.code === 'string' && Number.isFinite(e.time),
@@ -147,6 +153,9 @@ const around = (L, dealer) => L.participants.map((_, i, all) => all[(all.indexOf
 /** Where decision and action of the table differ, in words. */
 const differs = (d, a) => ['seat', 'street', 'position', 'type', 'amount', 'paid', 'allIn', 'ms'].filter((k) => d[k] !== a[k])
 
+/** What the lines have said since a table began to wait for its decision: answers that could not be used, the first and the last of them, how often play stood still meanwhile, and how long. */
+const NO_WAIT = Object.freeze({ late: 0, refused: 0, first: null, last: null, stops: 0, stood: 0 })
+
 class SessionAudit {
   #line = 0; #part = 0; #ids = new Set(); #tables = new Map(); #before; #torn; #halted = null; #haltedAt = 0; #end = null; #last = null
   #passed = [{ time: -Infinity }, { time: -Infinity }]; #doubt = null; #steps = 0      // the two lines before this one, a line whose time may be wrong, how often the clock was set
@@ -155,7 +164,8 @@ class SessionAudit {
   constructor({ before = null, torn = false } = {}) {
     this.#before = before; this.#torn = torn
     this.head = null; this.times = new Times(); this.faults = []; this.found = {}; this.notes = []      // notes: what the app itself has noted, except finished tournaments
-    this.counts = { hands: 0, decisions: 0, actions: 0, tournaments: 0, late: 0, refused: 0, retries: 0, held: 0, lost: 0, events: {}, cut: { hands: 0, decisions: 0 } }
+    this.counts = { hands: 0, decisions: 0, actions: 0, tournaments: 0, late: 0, refused: 0, retries: 0, held: 0, lost: 0, never: 0, events: {}, cut: { hands: 0, decisions: 0 } }      // never: decisions that did not come any more after answers that were too late
+    this.waits = { slow: [], never: [] }                             // which decisions took longer than the limit or never came, and from when to when their tables waited: the first ones. times and counts have them all
     this.seen = { mode: {}, players: {}, depth: {}, level: {}, ante: {}, street: {}, position: {}, action: {}, solver: {}, method: {}, style: {}, aim: {}, close: 0, learned: 0, adapted: 0, straddle: 0, rake: 0, showdown: 0, sidePot: 0, split: 0, allIn: 0, withoutAction: 0 }
   }
 
@@ -190,7 +200,7 @@ class SessionAudit {
     for (let id = 1; id <= c.tables; id++) {
       // left: chips after the last finished hand. game: its number in the tournament, null when it is not known. again: a finished game goes on here, so its last hands may come again.
       const old = this.#before?.[id - 1], fresh = { hand: 0, left: null, dealer: -1, game: 0, level: 0, over: false, told: true, log: [], open: null }
-      this.#tables.set(id, { id, ...(old ? structuredClone(old) : fresh), again: Boolean(x.from), known: Boolean(old) || !x.from, news: null, held: false, renewed: false, lastId: 0, endedAt: -Infinity, list: null, stray: null })
+      this.#tables.set(id, { id, ...(old ? structuredClone(old) : fresh), again: Boolean(x.from), known: Boolean(old) || !x.from, news: null, held: false, renewed: false, lastId: 0, endedAt: -Infinity, list: null, stray: null, ...NO_WAIT, since: x.startedAt, still: null })
     }
   }
 
@@ -204,12 +214,44 @@ class SessionAudit {
     let [older, last] = this.#passed
     if (this.#doubt) {
       const doubt = this.#doubt; this.#doubt = null
-      if (now.time >= last.time - CLOCK_MS) wrong(doubt); else { last = doubt; this.#steps++; for (const t of this.#tables.values()) { t.endedAt = -Infinity; if (t.list) t.list.clock = false } }
+      if (now.time >= last.time - CLOCK_MS) wrong(doubt); else { last = doubt; this.#steps++; for (const t of this.#tables.values()) { t.endedAt = t.since = -Infinity; if (t.list) t.list.clock = false } }
     } else if (now.time < last.time - CLOCK_MS) {
       if (now.time < older.time - CLOCK_MS) { this.#doubt = now; return }
       wrong(last); last = older
     }
     this.#passed = [last, now]
+  }
+
+  // ---- how long the tables had to wait
+
+  /** Play stands still at this table, or goes on. Then the clock of its next decision does the same. */
+  #stands(t, time) {
+    const still = Boolean(this.#halted || t.held)
+    if (still && t.still === null) { t.still = time; t.stops++ } else if (!still && t.still !== null) { t.stood += time - t.still; t.still = null }
+  }
+
+  /** The table begins to wait for its next decision: nothing was noted for that one yet. */
+  #anew(t, time) { const stands = t.still !== null; Object.assign(t, NO_WAIT, { since: time, still: stands ? time : null, stops: stands ? 1 : 0 }) }
+
+  #waits(list, x) { if (list.length < NOTES) list.push(x) }
+
+  /** Does the time of a decision fit what the app has noted since the action before it? In a game of the user this can only be said of a whole hand, because its decisions are written down when it is over. */
+  #waited(t, d) {
+    const old = d.tries === undefined, last = old ? d.ms : d.lastMs, mine = Boolean(this.config.you), { late, first } = t, bad = late + t.refused, longer = old && !mine && late > 0, least = late * (LIMIT_MS - EARLY_MS) + last
+    if (!(last >= 0 && last <= LIMIT_MS)) this.#fault('too-late', d, last + ' ms')
+    this.times.add(d.ms, { old, longer })
+    if (longer || Math.round(d.ms) > LIMIT_MS) this.#waits(this.waits.slow, { table: t.id, hand: d.hand, from: Math.min(first ?? Infinity, d.time - Math.round(d.ms)), to: d.time, ms: Math.round((longer ? least : d.ms) * 10) / 10, tries: old ? bad + 1 : d.tries, ...(longer ? { atLeast: true } : {}) })
+    if (old) return
+    // With one try and without a pause it is the time of that try. Otherwise the table cannot have waited longer than since the action before, without the time in which play stood still.
+    const most = mine ? Infinity : bad || t.stops ? this.#doubt ? Infinity : d.time - t.since - t.stood + CLOCK_MS : last, tries = mine ? d.tries : bad + 1
+    if (d.tries !== tries || d.tries < 1) this.#fault('wrong-wait', d, d.tries + ' tries instead of ' + tries)
+    else if (d.ms < (mine ? last : least) - 0.001 || d.ms > most + 0.001) this.#fault('wrong-wait', d, d.ms + ' ms with ' + d.tries + ' tries, the last one ' + last + ' ms' + (bad || t.stops ? '; ' + (d.time - t.since) + ' ms since the action before, ' + t.stood + ' of them on hold or paused' : ''))
+  }
+
+  /** The hand is broken off, or the game is over, while a table waits: after an answer that was too late this decision took longer than the limit and never came. */
+  #never(t, time) {
+    if (t.late && !this.config.you) { this.counts.never++; this.#waits(this.waits.never, { table: t.id, hand: t.list ? t.list.hand : t.hand + 1, from: t.first, to: t.last, late: t.late, refused: t.refused, ms: t.late * LIMIT_MS, atLeast: true }) }
+    this.#anew(t, time)
   }
 
   // ---- lines
@@ -220,6 +262,7 @@ class SessionAudit {
     if (e.code !== 'tournament' && this.notes.length < NOTES) this.notes.push({ time: e.time, code: e.code, ...(e.table === undefined ? {} : { table: e.table }) })
     if (group === 'late' || group === 'refused') this.counts[group]++
     if (e.table !== undefined && !t) return this.#fault('no-table', e, 'table ' + e.table)
+    if (t && (group === 'late' || group === 'refused')) { t[group]++; t.first ??= e.time - (group === 'late' ? LIMIT_MS : 0); t.last = e.time }
     // a pause needs a game that plays, Resume a pause, "Try again" a table on hold
     const odd = { paused: this.#halted, resumed: this.#halted !== 'paused', held: t?.held || this.#halted === 'stopped', released: !t?.held || this.#halted === 'stopped', stopped: this.#halted === 'stopped', emergency: this.#halted === 'stopped' }[group]
     if (odd) this.#fault('wrong-event', e, e.code + ' while the ' + (this.#halted ? 'game was ' + this.#halted : 'game played') + (t ? ', table ' + t.id + (t.held ? ' on hold' : ' not on hold') : ''))
@@ -227,7 +270,8 @@ class SessionAudit {
     if (group === 'paused') this.#halted = 'paused'; else if (e.code === 'resumed') this.#halted = null; else if (e.code === 'stopped' || e.code === 'emergency') this.#halted = 'stopped'
     // too many chips for any solver at a table of a cash game: it begins again, with a new hand and the stacks of the beginning
     if (e.code === 'chips') { if (this.config.mode !== 'cash' || t.list) this.#fault('wrong-event', e, 'the table began again ' + (t.list ? 'in the middle of hand ' + t.list.hand : 'in a game that is no cash game')); t.renewed = true }
-    if (group === 'held') { this.counts.held++; t.held = true; t.heldAt = e.time; if (e.code === 'held:sync' || e.code === 'held:internal') t.renewed = true } else if (e.code === 'released') t.held = false
+    if (group === 'held') { this.counts.held++; t.held = true; t.heldAt = e.time; if (e.code === 'held:sync' || e.code === 'held:internal') { t.renewed = true; this.#never(t, e.time) } } else if (e.code === 'released') t.held = false
+    for (const x of t ? [t] : this.#tables.values()) this.#stands(x, e.time)
     if (e.code === 'tournament') {
       this.counts.tournaments++
       // A game that goes on from a save may be a little older than its history. Then only the next hand says which tournament has ended here.
@@ -250,13 +294,21 @@ class SessionAudit {
     if (d.id < t.lastId) this.#fault('wrong-table', d, 'decision ' + d.id + ' is older than ' + t.lastId + ', which this table had before')
     t.lastId = Math.max(t.lastId, d.id)
     if ((this.#halted && !this.#earlier(d.time, this.#haltedAt)) || (t.held && !this.#earlier(d.time, t.heldAt))) this.#fault('not-playing', d, 'the ' + (this.#halted ? 'game was ' + this.#halted : 'table was on hold'))
-    if (d.ms !== null) { this.times.add(d.ms); if (!(d.ms >= 0 && d.ms <= LIMIT_MS)) this.#fault('too-late', d, d.ms + ' ms') }
-    if (d.ms === null && d.by !== 'you') this.#fault('bad-record', d, 'a decision without a time')
+    if (d.ms !== null) this.#waited(t, d); else if (d.by !== 'you') this.#fault('bad-record', d, 'a decision without a time')
+    if (!this.config.you) this.#anew(t, d.time)
     this.#settle(t, d.hand)
     const now = t.list ? t.list.hand : t.again ? d.hand : t.hand + 1
     if (d.hand < now) return this.#fault('after-hand', d, 'hand ' + (t.list ? now + ' is being played' : t.hand + ' is over'))
     if (d.hand > now) t.stray = d; else (t.list ||= { hand: now, all: [], clock: !this.#doubt }).all.push(d)
     return undefined
+  }
+
+  /** The decisions of a hand of the user are told when it is over: together they had as many tries as were noted meanwhile. */
+  #ofHand(t, h, all) {
+    const bad = t.late + t.refused, old = all.some((d) => d.tries === undefined), tries = sum(all.map((d) => d.tries - 1))
+    if (!old && tries !== bad) this.#fault('wrong-wait', h, tries + ' answers were not used, noted were ' + bad)
+    if (old && t.late) { this.times.longer++; this.#waits(this.waits.slow, { table: t.id, hand: h.hand, from: t.first, to: t.last, ms: LIMIT_MS, tries: null, atLeast: true }) }      // which decision, and whether it was only one, is not known
+    this.#anew(t, h.endedAt)
   }
 
   /** A decision for a later hand than the one that is played waits for the next line of its table: either it came from another table, or the end of the hand is missing. */
@@ -275,6 +327,7 @@ class SessionAudit {
     if (this.#halted === 'stopped' && !this.#earlier(h.endedAt, this.#haltedAt)) this.#fault('not-playing', h, 'the game was stopped')
     this.#settle(t, h.hand)
     const list = t.list?.hand === h.hand ? t.list : { all: [], clock: true }
+    if (this.config.you) this.#ofHand(t, h, list.all.filter((d) => d.ms !== null)); else if (!t.late && !t.refused) this.#anew(t, h.endedAt)
     if (t.list && t.list !== list) this.#fault('hand-missing', h, 'hand ' + t.list.hand + ' was never finished')
     t.list = null
     if (this.#doubt) list.clock = false
@@ -296,7 +349,8 @@ class SessionAudit {
     for (const k of ['hands', 'late', 'refused', 'tournaments']) is(k, e.totals[k], n[k])
     is('decisions', this.config.you ? Math.min(e.totals.decisions, n.decisions) : e.totals.decisions, n.decisions)      // those of a hand of the user that was stopped are counted, but not told
     is('confirmed', e.totals.confirmed, e.totals.decisions); is('retries', e.totals.retries, n.late + n.refused - holds)
-    is('times', e.decisionTimes.count, times.count); is('over', e.decisionTimes.over, n.late); is('p50', e.decisionTimes.p50, times.within(0.5)); is('p95', e.decisionTimes.p95, times.within(0.95)); is('max', e.decisionTimes.max ?? 0, times.max)
+    is('times', e.decisionTimes.count, times.count); if (e.decisionTimes.late === undefined) is('over', e.decisionTimes.over, n.late); else { is('over', e.decisionTimes.over, times.above(LIMIT_MS)); is('late answers', e.decisionTimes.late, n.late) }      // until 26 December 2026 the late answers were counted there
+    is('p50', e.decisionTimes.p50, times.within(0.5)); is('p95', e.decisionTimes.p95, times.within(0.95)); is('max', e.decisionTimes.max ?? 0, times.max)
     if (!this.head.from && e.audited && ![...this.#tables.values()].some((t) => t.renewed)) { is('audited hands', e.audited.hands, n.hands); is('audited showdowns', e.audited.showdowns, this.seen.showdown) }
     if (wrong.length) this.#fault('wrong-totals', null, wrong.join('; '))
     if (!this.#halted) this.#fault('wrong-totals', null, 'the session ended without having been stopped')
@@ -509,12 +563,12 @@ class SessionAudit {
     if (!this.head && (this.#line || killed === false)) this.#fault('bad-record', null, 'the file does not begin with its session')
     if (!this.#end && killed === false) this.#fault('no-end', null, 'the last line is number ' + this.#line)
     if (half && (this.#end || killed === false)) this.#fault('broken-line', null, 'the last line is not complete')
-    for (const t of this.#tables.values()) this.#cut(t)
+    for (const t of this.#tables.values()) { this.#never(t, 0); this.#cut(t) }
     const tables = [...this.#tables.values()].map(({ hand, left, dealer, game, level, over, told, log, open, known }) => known ? { hand, left, dealer, game, level, over, told, log, open } : null)
     const classes = Object.fromEntries(CLASSES.map((c) => [c, 0])); for (const [kind, n] of Object.entries(this.found)) classes[KINDS[kind][0]] += n
     const { id = null, from = null, build = null, config = null, startedAt = null } = this.head || {}
     return { session: id, from, build, startedAt, config, parts: this.#part, complete: Boolean(this.#end), endedAt: this.#end?.time ?? this.#last?.time ?? null, playedMs: this.#end?.playedMs ?? null, clockSet: this.#steps,
-      counts: this.counts, times: this.times.toJSON(), seen: this.seen, found: this.found, classes, faults: this.faults, notes: this.notes, tables }
+      counts: this.counts, times: this.times.toJSON(), waits: this.waits, seen: this.seen, found: this.found, classes, faults: this.faults, notes: this.notes, tables }
   }
 }
 
@@ -550,13 +604,15 @@ function sessionsIn(folder) {
     .sort((a, b) => (a.head?.startedAt || 0) - (b.head?.startedAt || 0) || (a.name < b.name ? -1 : 1))
 }
 
-/** Several results as one: { sessions, hands ... } without the state of the tables. */
+/** Several results as one: { sessions, hands ... } without the state of the tables. waits: the decisions for which a table had to wait longest, also those that never came. */
 function joined(results) {
-  const all = { sessions: 0, complete: 0, playedMs: 0, counts: {}, seen: {}, found: {}, classes: Object.fromEntries(CLASSES.map((c) => [c, 0])), faults: [], clockSet: 0 }, times = new Times()
+  const all = { sessions: 0, complete: 0, playedMs: 0, counts: {}, seen: {}, found: {}, classes: Object.fromEntries(CLASSES.map((c) => [c, 0])), faults: [], waits: [], clockSet: 0 }, times = new Times()
   for (const r of results) {
     all.sessions++; if (r.complete) all.complete++; all.playedMs += r.playedMs || 0; all.clockSet += r.clockSet
     for (const k of ['counts', 'seen', 'found', 'classes']) add(all[k], r[k])
-    times.join(new Times(r.times)); all.faults.push(...r.faults.map((f) => ({ session: r.name || r.session, ...f }))); all.faults.length = Math.min(all.faults.length, EXAMPLES)
+    times.join(new Times(r.waits ? r.times : { ...r.times, old: r.times.count })); all.faults.push(      // a result without waits comes from an older version of this check, and so do its times
+      ...r.faults.map((f) => ({ session: r.name || r.session, ...f }))); all.faults.length = Math.min(all.faults.length, EXAMPLES)
+    if (r.waits) all.waits = [...all.waits, ...[...r.waits.slow, ...r.waits.never.map((x) => ({ ...x, never: true }))].map((x) => ({ session: r.name || r.session, ...x }))].sort((a, b) => b.ms - a.ms).slice(0, EXAMPLES)
   }
   return { ...all, times: times.view(), steps: times }
 }
@@ -580,7 +636,11 @@ if (require.main === module) {
     const all = joined(results), wrong = Object.keys(all.found).length > 0, { steps, ...told } = all
     if (process.argv.includes('--json')) console.log(JSON.stringify(told, null, 1))
     else {
-      console.log(all.sessions + ' sessions, ' + all.counts.hands + ' hands, ' + all.counts.decisions + ' decisions, ' + all.counts.actions + ' actions checked in ' + Math.round(performance.now() - started) / 1000 + ' s'); console.log('times', JSON.stringify(all.times)); console.log('played', JSON.stringify(all.seen))
+      console.log(all.sessions + ' sessions, ' + all.counts.hands + ' hands, ' + all.counts.decisions + ' decisions, ' + all.counts.actions + ' actions checked in ' + Math.round(performance.now() - started) / 1000 + ' s'); console.log('times', JSON.stringify(all.times))
+      if (all.times.lastTryOnly) console.log('An older version wrote down ' + all.times.lastTryOnly + ' of these times: only how long the last try took. So average, percentiles and maximum are too low where answers came too late')
+      if (all.waits.length) console.log(all.times.over + ' decisions took longer than ' + LIMIT_MS + ' ms, ' + all.counts.never + ' never came, ' + all.counts.late + ' answers came too late and were not used. The longest waits:')
+      for (const w of all.waits.slice(0, 10)) console.log('  ' + [w.session, 'table ' + w.table, 'hand ' + w.hand, (w.atLeast ? 'at least ' : '') + Math.round(w.ms) + ' ms', w.never ? 'never came' : (w.tries ?? 'several') + ' tries'].join(' | '))
+      console.log('played', JSON.stringify(all.seen))
       for (const [kind, n] of Object.entries(all.found)) console.log(String(n).padStart(6) + ' x ' + kind + ': ' + KINDS[kind][1])
       for (const f of all.faults) console.log('  ' + [f.session, 'table ' + f.table, 'hand ' + f.hand, 'line ' + f.line, f.kind, f.text].join(' | '))
       console.log(wrong ? 'FAULTS FOUND' : 'no fault found')

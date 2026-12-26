@@ -42,7 +42,7 @@ function inspect(v) {
     if (config.you) hiding(g); else if (g.seats.some((p) => p.cards === null) || g.you !== null || g.turn || g.review) problem('table ' + g.id + ': something of a user, but nobody plays')
     if (g.held) problem('table ' + g.id + ' held: ' + g.held.code + ' ' + g.held.text)
     if (g.seats.some((p) => p.stack < 0 || p.bet < 0)) problem('table ' + g.id + ': negative chips')
-    if (g.decision && !(g.decision.ms <= 1500)) problem('table ' + g.id + ': a decision took ' + g.decision.ms)
+    if (g.decision && !(g.decision.lastMs <= 1500 && g.decision.ms >= g.decision.lastMs)) problem('table ' + g.id + ': an answer was used after ' + g.decision.lastMs + ' ms, and the decision took ' + g.decision.ms)      // the decision itself may take longer: a late answer is thrown away, and the time goes on
     const before = last.get(g.id); if (before && before.session === s.id && (g.hand < before.hand || g.stats.decisions < before.decisions)) problem('table ' + g.id + ' went backwards'); last.set(g.id, { session: s.id, hand: g.hand, decisions: g.stats.decisions })
   }
 }
@@ -52,7 +52,7 @@ async function check(round, goOn, open) {
   const name = fs.readdirSync(place).map(nameOf).sort().at(-1), lines = () => { const files = fs.readdirSync(place).filter((f) => nameOf(f) === name).sort((a, b) => a.length - b.length || (a < b ? -1 : 1)); return files.flatMap((f) => fs.readFileSync(path.join(place, f), 'utf8').trim().split('\n')).map((l) => JSON.parse(l)) }
   for (let i = 0; i < 50 && !lines().some((x) => x.kind === 'end'); i++) await wait(200)
   const all = lines(), count = (kind) => all.filter((x) => x.kind === kind).length, ids = new Set(), end = all.at(-1); if (read.includes(name)) problem('no new file for this session'); read.push(name)
-  for (const x of all) if (x.kind === 'decision') { if (x.by === 'solver') times.push(x.ms); else if (x.ms !== null) problem('a time for the user'); if (ids.has(x.id)) problem('decision ' + x.id + ' twice in ' + name); ids.add(x.id) }
+  for (const x of all) if (x.kind === 'decision') { if (x.by === 'solver') { times.push(x.ms); if (!(x.lastMs <= 1500 && x.ms >= x.lastMs)) problem('decision ' + x.id + ' was played after ' + x.lastMs + ' ms in ' + name) } else if (x.ms !== null) problem('a time for the user'); if (ids.has(x.id)) problem('decision ' + x.id + ' twice in ' + name); ids.add(x.id) }
   if (count('decision') + open !== round.decisions || count('hand') !== round.hands || end.kind !== 'end' || end.totals.decisions !== round.decisions) problem(name + ' holds ' + count('decision') + ' decisions and ' + count('hand') + ' hands and ends with ' + end.kind + ', the session had ' + round.decisions + ' and ' + round.hands)
   // A game that goes on deals the hand that was cut off once more: the same players get the same cards and have the same chips.
   if (goOn) for (const t of goOn.tables) {

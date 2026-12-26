@@ -4,7 +4,7 @@
 // service; only the solver is a stand-in, so that thousands of them take seconds.
 const test = require('node:test'), assert = require('node:assert/strict'), fs = require('node:fs'), os = require('node:os'), path = require('node:path')
 const { KINDS, Times, SessionAudit, auditFiles, auditFolder, sessionsIn, joined, strength, kindOf } = require('./audit.js')
-const { Session } = require('../../app/service/session.js'), { History, nameOf } = require('../../app/service/history.js'), { StandIn, Luck } = require('../core/hands.js'), EM = require('../../app/engine/engine.js')
+const { Session } = require('../../app/service/session.js'), { History, nameOf } = require('../../app/service/history.js'), { Refusal } = require('../../app/service/errors.js'), { StandIn, Luck } = require('../core/hands.js'), EM = require('../../app/engine/engine.js')
 
 const BASE = fs.mkdtempSync(path.join(process.env.EMW_TEST_DIR || os.tmpdir(), 'emw-audit-')); test.after(() => fs.rmSync(BASE, { recursive: true, force: true }))
 let folders = 0; const folder = () => { const dir = path.join(BASE, String(++folders)); fs.mkdirSync(dir); return dir }
@@ -143,6 +143,61 @@ test('a long session has several files, and none of its hands is lost between th
   for (const other of [{ config: { ...head.config, seats: 4 } }, { id: 'another' }]) { fs.writeFileSync(files[1], JSON.stringify({ ...head, ...other }) + rest); const x = await auditFiles(files, { killed: false }); assert.equal(x.found['foreign-line'], 1); assert.match(x.faults[0].text, /part 2 belongs to another session/) }
 })
 
+// ---- how long the tables had to wait for their decisions
+
+/** A game of one table at a clock that only the solver and this test move. plan: for each question [how long its answer takes, what is wrong with it], from the first one on; afterwards 100 ms. Returns the lines of its history. */
+async function slowGame(plan, during, config = {}) {
+  const dir = folder(), by = { now: 0 }, clock = () => Date.UTC(2026, 11, 26, 12) + Math.round(by.now), waits = { asked: 0, held: false }
+  class Timed extends History { event(e) { super.event({ time: clock(), ...e }) } end(e) { super.end({ time: clock(), ...e }) } }
+  class Slow extends StandIn {
+    decide(q) {
+      const [ms, why] = plan[this.asked] || [100]; if (why === 'wait') { this.asked++; return new Promise((resolve, reject) => { q.signal.addEventListener('abort', () => reject(new Refusal('aborted', 'aborted'))); by.now += ms; waits.held = true }) }
+      by.now += ms; if (!why) return super.decide(q)
+      this.asked++; return Promise.reject(new Refusal(why, 'on purpose: ' + why))
+    }
+  }
+  const history = new Timed({ dir, build: 'test' }), solver = new Slow(), s = new Session({ solver, history, now: () => by.now, clock }); s.start({ speed: 'max', mode: 'cash', tables: 1, seats: 6, stackBB: 200, seed: 12, ...config })
+  await during({ s, by, solver, waits: async () => { await until('a question without an answer', () => waits.held); waits.held = false } }); if (s.state !== 'stopped') s.stop(); await history.flush()
+  return fs.readFileSync(path.join(dir, nameOf(history.session) + '.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l))
+}
+/** The same lines as the app wrote them until 26 December 2026: of each decision only how long its last try took, and the late answers where now the decisions above the limit are counted. */
+const asBefore = (list) => {
+  const l = structuredClone(list), times = l.filter((x) => D(x) && x.ms !== null).map((d) => d.lastMs).sort((a, b) => a - b), at = (share) => Math.round(times[Math.max(1, Math.ceil(times.length * share)) - 1])
+  for (const h of l.filter(H)) for (const a of h.actions) if (a.ms !== null) a.ms = l.find((d) => D(d) && d.table === h.table && d.hand === h.hand && d.seat === a.seat && d.street === a.street && d.ms === a.ms && d.type === a.type).lastMs
+  for (const d of l.filter(D)) { if (d.ms !== null) d.ms = d.lastMs; delete d.tries; delete d.lastMs }
+  const { decisionTimes: t, totals } = l.at(-1); Object.assign(t, { p50: at(0.5), p95: at(0.95), max: times.at(-1), over: totals.late }); delete t.late; return l
+}
+const HOUR = 3600000, LATE = [1500, 'expired']
+
+test('the times are those of whole decisions: late answers, a hold and a pause between two tries, and a decision that never came', async () => {
+  const plan = []; plan[2] = [1530, 'late']; plan[3] = LATE; plan[4] = [310]; plan[6] = [40, 'crash']; plan[7] = [250]; plan[9] = plan[10] = plan[11] = LATE; plan[12] = [300]; plan[14] = [200, 'wait']; plan[15] = [350]; plan[60] = plan[61] = LATE; plan[62] = [700, 'wait']
+  const list = await slowGame(plan, async ({ s, by, waits }) => {
+    await until('the table is on hold', () => s.view().tables[0].held); by.now += HOUR; s.resume(); await waits(); s.pause(); by.now += HOUR; s.resume(); await waits(); s.stop()
+  }), r = check(list), all = joined([r]), taken = list.filter(D)
+  assert.deepEqual(r.faults, []); assert.deepEqual(taken.filter((d) => d.tries > 1 || d.ms > 300).map((d) => [Math.round(d.ms), d.tries, Math.round(d.lastMs)]), [[3340, 3, 310], [290, 2, 250], [4800, 4, 300], [550, 1, 350]])
+  assert.deepEqual([all.times.over, all.times.max, all.counts.late, all.counts.never, 'lastTryOnly' in all.times], [2, 4800, 7, 1, false]); assert.equal(all.times.average, Math.round(taken.reduce((n, d) => n + d.ms, 0) / taken.length * 10) / 10); assert.equal(all.times.p99, 4800); assert.ok(taken.length < 100)
+  const at = (d) => ({ table: 1, hand: d.hand, from: d.time - Math.round(d.ms), to: d.time, ms: d.ms, tries: d.tries }), [a, b] = taken.filter((d) => d.ms > 1500); assert.deepEqual(r.waits, { slow: [at(a), { ...at(b), from: b.time - 4800 - HOUR }], never: [{ table: 1, hand: r.waits.never[0].hand, from: r.waits.never[0].from, to: r.waits.never[0].from + 3000, late: 2, refused: 0, ms: 3000, atLeast: true }] })
+  assert.deepEqual(all.waits.map((x) => [x.ms, x.tries, Boolean(x.never)]), [[4800, 4, false], [3340, 3, false], [3000, undefined, true]], 'the longest first')
+  // an app that counts the pause or the hold, that forgets a try or counts one that nobody noted is found out
+  const wrong = (change) => { const l = structuredClone(list), d = l.find((x) => D(x) && x.ms === b.ms), p = l.find((x) => D(x) && x.ms === 550); change(d, p, l); return Object.keys(check(l).found) }
+  const both = (l, d, ms) => { const h = l.find((x) => H(x) && x.hand === d.hand); h.actions.find((x) => x.ms === d.ms).ms = ms; d.ms = ms }
+  assert.deepEqual(wrong(() => {}), []); for (const change of [(d, p, l) => both(l, d, d.ms + HOUR), (d, p, l) => both(l, p, p.ms + HOUR), (d, p, l) => both(l, d, d.lastMs), (d, p, l) => both(l, d, d.ms - 1500), (d) => { d.tries = 1 }, (d) => { d.tries = 5 }, (d, p) => { p.tries = 2 }]) assert.ok(wrong(change).includes('wrong-wait'), String(change))
+  // written by an older version: nothing is claimed that it does not say. That these two took longer is known from the late answers before them, how long they took is not
+  const old = check(asBefore(list)), told = joined([old]).times; assert.deepEqual(old.faults, []); assert.deepEqual([told.count, told.lastTryOnly, told.over, told.max], [taken.length, taken.length, 2, Math.max(...taken.map((d) => d.lastMs))]); assert.ok(told.max < 1500 && told.average < all.times.average)
+  assert.deepEqual(old.waits.slow.map((x) => [x.hand, x.tries, x.atLeast, x.ms]), [[a.hand, 3, true, 3300], [b.hand, 4, true, 4785]]); assert.equal(old.waits.never.length, 1)
+  // both kinds together, saved and joined, as in a run that an older version of the test has begun
+  const saved = [r, old].map((x) => JSON.parse(JSON.stringify(x))), sum = joined(saved).times; assert.deepEqual([sum.count, sum.lastTryOnly, sum.over, sum.max], [2 * taken.length, taken.length, 4, 4800])
+  const { waits, ...earlier } = saved[0]; assert.equal(joined([earlier]).times.lastTryOnly, taken.length, 'what an older version of this check has saved')
+})
+
+test('the times of a game with a seat of the user: its decisions are written down after the hand, and together they had as many tries as were noted', async () => {
+  const plan = []; plan[1] = plan[2] = LATE; plan[3] = [400]; const luck = new Luck(3), play = (s) => { const t = s.view().tables[0], { turn } = t; if (turn && s.state === 'running') s.act({ table: 1, hand: turn.hand, revision: turn.revision, type: turn.canCheck ? 'check' : luck.below(2) ? 'call' : 'fold', amount: 0 }) }
+  const list = await slowGame(plan, async ({ s }) => { const timer = setInterval(() => play(s), 1); try { await until('some hands', () => s.view().session.totals.hands >= 6) } finally { clearInterval(timer) } }, { you: true, seats: 3 }), r = check(list), slow = list.filter((x) => D(x) && x.ms > 1500)
+  assert.deepEqual(r.faults, []); assert.deepEqual(slow.map((d) => [d.ms, d.tries, d.lastMs]), [[3400, 3, 400]]); assert.deepEqual(r.waits.slow.map((x) => [x.hand, x.ms, x.tries]), [[slow[0].hand, 3400, 3]]); assert.ok(list.some((x) => D(x) && x.by === 'you' && x.tries === null && x.lastMs === null))
+  for (const change of [(d) => { d.tries = 2 }, (d) => { d.lastMs = d.ms + 1; d.ms -= 1 }]) { const l = structuredClone(list); change(l.find((x) => D(x) && x.ms === 3400)); assert.ok(check(l).found['wrong-wait'] > 0) }
+  const old = check(asBefore(list)); assert.deepEqual(old.faults, []); assert.deepEqual([joined([old]).times.over, old.waits.slow.map((x) => [x.hand, x.ms, x.atLeast])], [1, [[slow[0].hand, 1500, true]]], 'at least one decision of this hand took longer')
+})
+
 // ---- wrong records
 
 let good = null
@@ -185,7 +240,11 @@ const CASES = [
   ['not-playing', 'cup', 'a decision while the game was paused', (l) => { const i = find(l, E('paused:user'), 0), j = l.findIndex((x, k) => k > i && D(x)); const [d] = l.splice(j, 1); l.splice(i + 1, 0, d) }],
   ['not-playing', 'cup', 'a decision of a table on hold', (l) => { const i = find(l, E('held:user'), 0), j = l.findIndex((x, k) => k > i && D(x) && x.table === 1); const [d] = l.splice(j, 1); l.splice(i + 1, 0, d) }],
   ['not-playing', 'cup', 'a hand after the stop', (l) => { const i = l.findLastIndex(H), [h] = l.splice(i, 1); l.splice(find(l, E('stopped'), 0) + 1, 0, h) }],
-  ['too-late', 'cup', 'played after 1.6 seconds', (l) => { const i = find(l, D), h = handOf(l, i); h.actions.find((a) => a.ms === l[i].ms).ms = 1600; l[i].ms = 1600 }],
+  ['too-late', 'cup', 'played after 1.6 seconds', (l) => { const i = find(l, D), h = handOf(l, i); h.actions.find((a) => a.ms === l[i].ms).ms = 1600; l[i].ms = l[i].lastMs = 1600 }],
+  ['too-late', 'cup', 'the same in a history of an older version', (l) => { const i = find(l, D), h = handOf(l, i); h.actions.find((a) => a.ms === l[i].ms).ms = 1600; l[i].ms = 1600; for (const x of l) { delete x.tries; delete x.lastMs } }],
+  ['wrong-wait', 'cup', 'a table that waited longer than its only try took', (l) => { const i = find(l, D), h = handOf(l, i); h.actions.find((a) => a.ms === l[i].ms).ms = 900; l[i].ms = 900 }],
+  ['wrong-wait', 'cup', 'three tries, but no answer was refused', (l) => { l[find(l, D)].tries = 3 }],
+  ['wrong-wait', 'cup', 'an answer that came too late is noted, but the decision has only one try', (l) => { const i = find(l, D); l.splice(i, 0, { kind: 'event', time: l[i].time, code: 'late:late', table: l[i].table, text: 'The solver was too slow' }) }],
   ['out-of-turn', 'cup', 'two players acted in the wrong order', (l) => { const { actions: a } = l[find(l, (x) => H(x) && x.actions.length > 4)];[a[1], a[2]] = [a[2], a[1]] }],
   ['out-of-turn', 'cup', 'an action on a later street than the table was at', (l) => { l[find(l, (x) => H(x) && x.actions.length > 3)].actions[0].street = 'flop' }],
   ['illegal-action', 'cup', 'a raise that is too small', (l) => { const h = l[find(l, (x) => H(x) && x.actions[0].type === 'raise' && !x.actions[0].allIn)], [a] = h.actions, d = l.find((x) => D(x) && x.ms === a.ms); a.amount = a.paid = d.amount = d.paid = h.bb + 1 }],
@@ -259,18 +318,19 @@ test('every kind of wrong record is noticed', async (t) => {
 
 test('whatever is changed in a record that says what happened, the check notices it', async () => {
   // Numbers that only describe how the solver worked (also the size of a raise that it did not choose), and words for people. Everything else in a line must be noticed when it is another.
-  const FREE = /^(decision\.(samples|exact|close|learned|solverMs|waitMs|se|gap|method|risk|adapted|choices\.\d+\.(amount|value|share|se|learned|also)|assumed\.\d+\.permille)|hand\.text|event\.text|session\.(startedAt|seed|build|from|config\..*)|end\.(audited\.(actions|sidePotHands|splitPots|allInHands)|decisionTimes\.(last|limit)|playedMs|time))$/
+  const FREE = /^(decision\.(samples|exact|close|learned|solverMs|waitMs|se|gap|method|risk|adapted(\.\d+)?|choices\.\d+\.(amount|value|share|se|noise|learned|also)|assumed\.\d+\.permille)|hand\.text|event\.text|session\.(startedAt|seed|build|from|config\..*)|end\.(audited\.(actions|sidePotHands|splitPots|allInHands)|decisionTimes\.(last|limit)|playedMs|time))$/
   // In a hand that was not finished these stand nowhere else.
-  const ONCE = /^decision\.(ms|time|id|(cards|board)\.\d)$/
+  const ONCE = /^decision\.(time|(cards|board)\.\d)$/
   const from = await lines(), missed = {}, SEEN = { undefined: 0, preflop: 0, flop: 3, turn: 4, river: 5 }; let tried = 0      // cards that came after the last action were seen by nobody who decided
   const places = (x, at = []) => Object.entries(x).flatMap(([k, v]) => v !== null && typeof v === 'object' ? places(v, [...at, k]) : [[...at, k]])
   const other = (v, k) => /^time$|At$/.test(k) ? v + 60000 : typeof v === 'number' ? v + 1 : typeof v === 'boolean' ? !v : typeof v === 'string' ? 'x' + v : 7
+  // Dealing a hand uses up a number, too, so the next one is often nobody's: the number of a decision becomes that of another decision. That the check of the tables is over ("checked") is a note that nothing depends on.
   /** Every value of these lines, one after the other, is made another one. */
   const sweep = (list, wanted, options) => {
     const texts = list.map((x) => JSON.stringify(x)); assert.deepEqual(check(texts, options).found, {})
     for (const i of wanted) for (const at of places(list[i])) {
-      const name = list[i].kind + '.' + at.join('.'); if (at[0] === 'kind' || FREE.test(name) || (ONCE.test(name) && !handOf(list, i)) || (H(list[i]) && at[0] === 'board' && at[1] >= SEEN[list[i].actions.at(-1)?.street])) continue
-      const x = structuredClone(list[i]), last = at.at(-1), inside = at.slice(0, -1).reduce((o, k) => o[k], x); inside[last] = other(inside[last], last); tried++
+      const name = list[i].kind + '.' + at.join('.'); if (at[0] === 'kind' || FREE.test(name) || (name === 'event.code' && list[i].code === 'checked') || (ONCE.test(name) && !handOf(list, i)) || (H(list[i]) && at[0] === 'board' && at[1] >= SEEN[list[i].actions.at(-1)?.street])) continue
+      const x = structuredClone(list[i]), last = at.at(-1), inside = at.slice(0, -1).reduce((o, k) => o[k], x); inside[last] = name === 'decision.id' ? (list.find((d) => D(d) && d.id > x.id) || list.find(D)).id : other(inside[last], last); tried++
       if (!Object.keys(check(texts.toSpliced(i, 1, JSON.stringify(x)), options).found).length) { const what = name.replace(/\.\d+/g, '[]'); missed[what] = (missed[what] || 0) + 1 }
     }
   }
@@ -319,4 +379,5 @@ test('a game in which the smaller pair wins is found out, although the function 
 test('times: counted in whole milliseconds, joined from several sessions, exact at the edges', () => {
   const a = new Times(), b = new Times(); for (let i = 1; i <= 99; i++) a.add(i); b.add(1500.4); const all = new Times(JSON.parse(JSON.stringify(a))).join(new Times(JSON.parse(JSON.stringify(b))))
   assert.deepEqual(all.view(), { count: 100, average: 64.5, median: 50, p95: 95, p99: 99, max: 1500.4, over: 0 }); all.add(1501); assert.equal(all.view().over, 1); assert.equal(all.within(1), 1501); assert.deepEqual(new Times().view(), { count: 0, average: null, median: null, p95: null, p99: null, max: null, over: 0 })
+  const c = new Times(); c.add(300, { old: true }); c.add(1499, { old: true, longer: true }); const both = new Times(JSON.parse(JSON.stringify(c))).join(all).view(); assert.deepEqual([both.count, both.max, both.over, both.lastTryOnly], [103, 1501, 2, 2])
 })
