@@ -1,7 +1,7 @@
 // EightMax 5.41: simple players with a fixed style. They sit at the table for practice (question section "style"), and all measurements use them: their exact chances are known.
 //   learned  the learned strategy itself       calls    calls every bet, never raises            tight   plays few good hands, bets good ones, calls with decent ones
 //   wild     raises every second time          random   fold, call or raise by the dice          shoves  all-in with nearly every second hand
-//   folds    the learned strategy, but gives up far too often when somebody bets               raises  the learned strategy, but raises far too often
+//   folds    the learned strategy, but gives up most hands that are no clear case when somebody bets (in all a tenth to a quarter more often)      raises  the learned strategy, but raises far too often
 //   big      the learned strategy with bets of twice the usual size                             old     the learned strategy of 5.40 (only for measuring)
 //   waits    all-in with the best 5 of 100 hands, gives up all others (only for measuring)
 #pragma once

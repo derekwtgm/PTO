@@ -12,6 +12,7 @@
 //   check541 folded <live541.dat> <million deals>   the cards of players who have folded: which cards the others and the board get then, against a count
 //   check541 values <live541.dat> <million deals>   the value of every choice in nine situations, calculated in another way: any cards for everybody, each deal weighed by the chance that all would have acted as they did
 //   check541 rivers <live541.dat> <rivers> <effort> solved rivers, also after unusual bets: do the shares fit the values, and how sure are the values (against 3,000 more rounds)
+//   check541 deep <live541.dat> <rivers> <big blinds> <effort>   rivers with very deep stacks: what an answer gives away, judged in the whole game with all chips, with the usual limit of the depth and without it
 //   check541 long <live541.dat>             very many raises in one hand: every answer possible, and none that takes long
 //   check541 unlearned <live541.dat> <hands> situations that were never learned: a check that costs nothing must say nothing about the hand
 //   check541 errors <live541.dat> <seeds>   the same question with other random cards: do the values differ as much as the errors say, also when the hands of the others are drawn one after the other
@@ -338,7 +339,7 @@ static int rivers(const char* file, int count, int effort) {
       if (i) { const auto taken = [&](int c) { bool y = false; for (int b : q.board) y |= b == c; return y; }; do { q.card[0] = r.below(52); q.card[1] = r.below(52); } while (q.card[0] == q.card[1] || taken(q.card[0]) || taken(q.card[1])); }
       Live live(policy, Tuning{}, q); if (!live.replay()) { bad = true; break; } pot = live.table.pot(); Answer a = live.decide(); if (a.chosen < 0 || std::strcmp(a.method, "solved")) { if (a.chosen < 0) bad = true; continue; } double best = -1e300; for (const auto& c : a.choices) if (!c.also) best = std::max(best, c.value); for (const auto& c : a.choices) lost[x.size()] += c.share * (best - c.value) / 1000 / live.unit; x.push_back(a); hand.push_back(T.combo[q.card[0]][q.card[1]]); }
     if (!bad && !x.empty()) {
-      Live live(policy, Tuning{}, q); live.replay(); Live::RiverPlay y; std::vector<float> share, value; const bool ok = live.river(y, -1) && (y.game.learn(3000), y.game.answers(0, share, value)); const double price = live.money.on ? live.rate[q.seat] : 1; const auto& node = y.game.nodes[size_t(y.game.here)]; const size_t m = size_t(y.game.side[0].n); std::lock_guard<std::mutex> hold(lock);
+      Live live(policy, Tuning{}, q); live.replay(); Live::RiverPlay y; std::vector<float> share, value; const bool ok = live.river(y, -1) && (y.game.learn(3000), y.game.small = 3000, y.game.answers(0, share, value)); const double price = live.money.on ? live.rate[q.seat] : 1; const auto& node = y.game.nodes[size_t(y.game.here)]; const size_t m = size_t(y.game.side[0].n); std::lock_guard<std::mutex> hold(lock);
       for (size_t i = 0; i < x.size(); i++) {
         const double l = 100 * lost[i] / price / pot; n++; loss += l; most = std::max(most, l); large += l > 1; gap += 100 * x[i].gap; if (!ok) continue; const int h = y.game.find(0, hand[i]); if (h < 0) continue; int best = -1; for (size_t c = 0; c < x[i].choices.size(); c++) if (!x[i].choices[c].also && (best < 0 || x[i].choices[c].value > x[i].choices[size_t(best)].value)) best = int(c);
         const auto real = [&](const Choice& c) { for (int a = 0; a < node.n; a++) if (c.act <= CALL ? node.act[a] == c.act : node.act[a] == ALLIN && node.to[a] == c.to) return double(value[size_t(a) * m + size_t(h)]) * y.pot / y.per[0] + y.shift; return 1e300; };
@@ -348,6 +349,31 @@ static int rivers(const char* file, int count, int effort) {
     } else if (bad) { std::lock_guard<std::mutex> hold(lock); failed = true; }
   } });
   if (failed || !n || !pairs) { std::fprintf(stderr, "no result\n"); return 1; } std::printf("{\"answers\":%ld,\"loss\":%.4f,\"most\":%.3f,\"above1\":%.4f,\"gap\":%.4f,\"pairs\":%ld,\"noise\":%.4f,\"beyond2\":%.4f,\"beyond3\":%.4f,\"strange\":%ld}\n", n, loss / double(n), most, double(large) / double(n), gap / double(n), pairs, noise / double(pairs), double(two) / double(pairs), double(three) / double(pairs), strange); return 0;
+}
+
+/** Rivers between two players with the same deep stacks; every second time nobody has bet before the river. The answers of the solver for all hands are judged in the whole game: nothing set aside, 4,000 rounds, and after every choice each hand goes on as well as it can.
+ *  In shares of the pot: "gap" what is missing by the solver's own word, on average and at most ("refused": how often more than one pot, then the app does not use the answer); "lost" what the shares give away; "away" how far the values of the usual choices are off. "whole": the same without the limit. */
+static int deep(const char* file, int count, double bb, int effort) {
+  Policy policy; if (!policy.open(file)) { std::fprintf(stderr, "no strategy\n"); return 2; } struct Sum { double gap = 0, most = 0, lost = 0, worst = 0, away = 0, ms = 0; int refused = 0, n = 0; } sum[2]; std::atomic<int> next{0}; std::mutex lock; bool failed = false;
+  parallel([&](int) { for (int k; (k = next++) < count;) {
+    Rng r(uint64_t(k) * 7919 + 77); Question q; uint8_t deck[52]; for (int i = 0; i < 52; i++) deck[i] = uint8_t(i); for (int i = 0; i < 7; i++) { std::swap(deck[i], deck[i + r.below(52 - i)]); if (i < 5) q.board[i] = deck[i]; else q.card[i - 5] = deck[i]; } q.id = 1; q.n = 5; q.stakes = Stakes{ 50, 100, 0, false, 0 }; q.dealer = 0; Table t;
+    do {
+      q.chips[0] = q.chips[1] = int(bb * 100); q.steps.clear(); if (!t.start(q.chips, 0, q.stakes)) return; int more = r.below(3);
+      while (!t.over && (t.street < 3 || more-- > 0)) { const Legal l = t.legal(); Question::Step a{ 1, 0 }; if ((k % 2 || t.street == 3) && l.canRaise && r.real() < .3) a = { 2, std::min(l.maxRaiseTo, std::max(l.minRaiseTo, int(t.currentBet + (t.pot() + l.callAmount) * (.25 + r.real())))) }; q.steps.push_back(a); t.act(a.action == 2 ? int(ALLIN) : CALL, a.to); }
+    } while (t.over || t.street != 3);
+    q.seat = t.actor; q.effort = effort; Tuning all; all.deep = 0; Live real(policy, all, q); Live::RiverPlay y; std::vector<float> share, value; if (!real.replay() || !real.river(y, -1, false)) { failed = true; return; } River& g = y.game; g.learn(4000); if (!g.answers(0, share, value)) { failed = true; return; }
+    const River::Node& node = g.nodes[size_t(g.here)]; const size_t m = size_t(g.side[0].n); const std::vector<float> reach = g.reached(0), theirs = g.theirsHere; const River::Side &s = g.side[0], &o = g.side[1]; double card[52] = {}, mass = 0; for (int i = 0; i < o.n; i++) { const double z = theirs[size_t(i)]; mass += z; card[o.a[size_t(i)]] += z; card[o.b[size_t(i)]] += z; }
+    std::vector<double> best(m, -1e300), left(m); for (size_t i = 0; i < m; i++) left[i] = mass - card[s.a[i]] - card[s.b[i]] + (s.twin[i] >= 0 ? theirs[size_t(s.twin[i])] : 0);
+    for (int a = 0; a < node.n; a++) { float* v = &value[size_t(a) * m]; g.walk(node.child[a], 0, nullptr, theirs.data(), v, g.pool.data(), River::BEST); for (size_t i = 0; i < m; i++) if (left[i] > 1e-9 * mass) { v[i] = float(v[i] / left[i]); best[i] = std::max(best[i], double(v[i])); } }
+    for (int whole = 0; whole < 2; whole++) {
+      Live live(policy, whole ? all : Tuning{}, q); Live::RiverPlay x; timespec from, to; clock_gettime(CLOCK_THREAD_CPUTIME_ID, &from); if (!live.replay() || !live.river(x, -1)) { failed = true; return; } clock_gettime(CLOCK_THREAD_CPUTIME_ID, &to); const River::Node& c = x.game.nodes[size_t(x.game.here)]; double lost = 0, away = 0, n = 0;
+      std::vector<int> as(size_t(c.n)); for (int a = 0; a < c.n; a++) { double near = 1e9; for (int b = 0; b < node.n; b++) { const double d = c.act[a] <= CALL || node.act[b] <= CALL ? (c.act[a] == node.act[b] ? 0. : 1e8) : std::abs(std::log2(double(c.to[a] - t.currentBet) / (node.to[b] - t.currentBet))); if (d < near) { near = d; as[size_t(a)] = b; } } }
+      for (size_t i = 0; i < m; i++) if (left[i] > 1e-9 * mass) { double mine = 0, off = 0; int usual = 0; for (int a = 0; a < c.n; a++) { const double v = value[size_t(as[size_t(a)]) * m + i]; mine += double(x.share[size_t(a) * m + i]) * v; if (c.act[a] == CALL || (c.act[a] == ALLIN && a < c.n - 1)) { off += std::abs(double(x.value[size_t(a) * m + i]) - v); usual++; } } n += reach[i]; lost += reach[i] * (best[i] - mine); away += reach[i] * off / std::max(1, usual); }
+      std::lock_guard<std::mutex> hold(lock); Sum& z = sum[whole]; z.gap += x.gap; z.most = std::max(z.most, x.gap); z.refused += x.gap > 1; z.lost += lost / n; z.worst = std::max(z.worst, lost / n); z.away += away / n; z.ms += (to.tv_sec - from.tv_sec) * 1e3 + (to.tv_nsec - from.tv_nsec) / 1e6; z.n++;
+    }
+  } });
+  if (failed || sum[0].n != count) { std::fprintf(stderr, "no result\n"); return 1; } const auto tell = [&](const Sum& z) { std::printf("\"gap\":%.4f,\"most\":%.4f,\"refused\":%d,\"lost\":%.4f,\"worst\":%.4f,\"away\":%.4f,\"processorMs\":%.0f", z.gap / z.n, z.most, z.refused, z.lost / z.n, z.worst, z.away / z.n, z.ms / z.n); };
+  std::printf("{\"rivers\":%d,", count); tell(sum[0]); std::printf(",\"whole\":{"); tell(sum[1]); std::printf("}}\n"); return 0;
 }
 
 /** One raise after the other, each as small as the rules allow, up to 280 in one round of betting: 300 big blinds, two players. */
@@ -491,6 +517,7 @@ int main(int n, char** a) {
   if (what == "files" && n == 4) return files(a[2], a[3]);
   if (what == "rivers" && n == 5) return rivers(a[2], std::atoi(a[3]), std::atoi(a[4]));
   if (what == "long" && n == 3) return longest(a[2]);
+  if (what == "deep" && n == 6) return deep(a[2], std::atoi(a[3]), std::atof(a[4]), std::atoi(a[5]));
   if (what == "bettors" && n == 3) return bettors(a[2]);
   if (what == "sizes" && n >= 4) { std::vector<int> bb; for (int i = 3; i < n; i++) bb.push_back(std::atoi(a[i])); return sizes(a[2], bb); }
   if (what == "unlearned" && n == 4) return unlearned(a[2], std::atoi(a[3]));

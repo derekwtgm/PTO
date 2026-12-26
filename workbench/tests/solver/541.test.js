@@ -39,7 +39,7 @@ describe('solver 5.41 as the app asks it', { ...needs, concurrency: 2 }, () => {
     // Found on real Windows: folded players were taken for the opponent, the answer was wrong and took up to 17 s. Here only "fold" and "call" are left, so nothing is left to learn.
     const at = { chips: [500, 300, 500, 500], seat: 1, board: '5dKc3c7d4d', actions: 'c c c c  c c c c  c c c c  c r498 f f' }, a = decide({ ...at, hero: '9s8c' }), b = decide({ ...at, hero: 'Ad2d' })
     for (const x of [a, b]) { assert.equal(x.method, 'solved'); assert.ok(x.gap < 1e-4, 'nothing is missing: ' + x.gap); assert.ok(x.ms < 5000, x.ms + ' ms') }
-    assert.ok(a.of('fold').share >= 990 && b.of('fold').share === 0, 'nine high folds, the highest flush calls'); assert.ok(b.of('call').value > 20000, 'mostly the best hand: ' + b.of('call').value)
+    assert.ok(a.of('fold').share >= 990 && b.of('fold').share === 0, 'nine high folds, the highest flush calls'); assert.ok(b.of('call').value > 10000, 'the best hand at least two times of three: ' + b.of('call').value)      // how often he has a straight flush here is up to the learned strategy: two times of three are worth about 10,000 chips
     const bet = decide({ ...at, actions: 'c c c c  c c c c  c c c c  c r3 f f', hero: '6d2d' }); assert.equal(bet.method, 'solved'); assert.ok(bet.gap < .02, 'nearly solved: ' + bet.gap); assert.ok(bet.choices.length > 8, 'all sizes'); assert.equal(bet.of('fold').share, 0)
   })
   test('a river after a bet that nobody expects: what is done fits what it is worth', () => {
@@ -47,6 +47,13 @@ describe('solver 5.41 as the app asks it', { ...needs, concurrency: 2 }, () => {
     const four = (x) => [x, x, x, x], all = [{ chips: four(52.11), dealer: 3, seat: 1, hero: 'Qh9c', board: '5h9sJd7c3d', actions: 'f f c r6 c r9.3 c c c r32' }, { chips: four(81.48), dealer: 2, seat: 2, hero: 'JsAs', board: '5s5d6d5cTd', actions: 'f r4.5 f c c c r3.25 c c r24.6 r69.7' },
       { chips: [91.68, 91.68, 91.68], dealer: 0, seat: 0, hero: '6c6h', board: 'Jd6d4d9d3h', actions: 'r2.1 f c c c c r3.75 r18.75 c r64.75' }, { chips: [42.51, 42.51], dealer: 1, seat: 1, hero: 'JdJs', board: '8h5d4d7d4h', actions: 'c c r1 c r1.4 c c r10.5 r28' }]
     for (const q of all) { const a = decide(q), best = Math.max(...a.choices.map((c) => c.value)), lost = a.choices.reduce((n, c) => n + c.share * (best - c.value) / 1000, 0); assert.equal(a.method, 'solved'); assert.ok(lost < 60, q.hero + ' gives away ' + lost.toFixed(0) + ' chips: ' + JSON.stringify(a.choices)); assert.ok(a.choices.some((c) => c.noise > 0), 'and says how sure it is') }
+  })
+  test('very deep stacks: twelve rivers with 3,000 and 10,000 big blinds that came up in play and had no usable answer in an earlier build, whatever was calculated', { timeout: 300000 }, () => {
+    const list = fs.readFileSync(path.join(__dirname, 'fixtures/deep-rivers.txt'), 'utf8').trim().split('\n'); assert.equal(list.length, 12)
+    for (const [effort, most] of [[2, 0.05], [1, 0.1], [0, 0.2]]) for (const [i, q] of list.entries()) {
+      const r = run('--live541', q + (effort === 2 ? '' : ' effort 1 ' + effort)), what = 'river ' + (i + 1) + ', effort ' + effort; assert.equal(r.status, 0, what + ': ' + r.stderr); const a = JSON.parse(r.stdout); assert.equal(a.method, 'solved', what); assert.ok(a.gap <= most, what + ': ' + a.gap + ' pots from the solution')
+      assert.equal(a.choices.reduce((n, x) => n + x.share, 0), 1000, what); for (const x of a.choices) assert.ok(Number.isFinite(x.value) && x.se < 2e6, what); const best = Math.max(...a.choices.map((x) => x.value)), mine = a.choices.find((x) => x.type === a.type && x.amount === a.amount); assert.ok(mine && best - mine.value <= 3 * mine.noise + 1, what + ': ' + JSON.stringify(a.choices))
+    }
   })
   test('an amount beside the list has its own value on the river, too', () => {
     const at = { chips: [100, 100], dealer: 0, seat: 1, board: 'Qc7h2s5d9c', actions: 'r3 r10 c c r8 c c c' }, a = decide({ ...at, hero: 'AhKh', more: { also: [100, 300] } }), one = a.of('raise', 100), three = a.of('raise', 300), check = a.of('check'), least = a.choices.filter((c) => c.type === 'raise' && !c.also).sort((x, y) => x.amount - y.amount)[0]
@@ -221,6 +228,9 @@ describe('solver 5.41 from the inside', { concurrency: 2 }, () => {
   })
   test('solved rivers: the shares fit the values, and what is said about their certainty holds', { ...needs, timeout: 600000 }, () => {
     const x = of('rivers', DATA, '40', '2'); assert.ok(x.answers > 60 && x.pairs > 300 && x.strange === 0, JSON.stringify(x)); assert.ok(x.loss < .5 && x.above1 < .15, 'given away, in per cent of the pot: ' + JSON.stringify(x)); assert.ok(x.beyond2 < .12 && x.beyond3 < .06, 'margins: ' + JSON.stringify(x))
+  })
+  test('very deep stacks on the river: little is given away in the whole game with all chips, also with little calculation, and less than without the limit of the depth', { ...needs, timeout: 900000 }, () => {
+    for (const [bb, effort, lost, gap] of [['300', '0', 0.04, 0.3], ['3000', '1', 0.06, 0.2], ['1000', '2', 0.025, 0.05]]) { const x = of('deep', DATA, '12', bb, effort), what = bb + ' big blinds, effort ' + effort + ': ' + JSON.stringify(x); assert.equal(x.refused, 0, what); assert.ok(x.lost < lost && x.most < gap && x.lost < x.whole.lost, what) }
   })
   test('very many raises in one hand: every answer is possible, and none takes long', { ...needs, timeout: 600000 }, () => { const x = of('long', DATA); assert.equal(x.wrong, 0, JSON.stringify(x)); assert.ok(x.answers === 20 && x.processorMs < 5000, JSON.stringify(x)) })
   test('somebody whose raises are known to be smaller or larger still goes all-in as often', { ...needs, timeout: 300000 }, () => { const x = of('bettors', DATA); assert.equal(x.wrong, 0, JSON.stringify(x)); assert.ok(x.allin > 100 && x.changed > 1000 && x.same > 1000, JSON.stringify(x)) })

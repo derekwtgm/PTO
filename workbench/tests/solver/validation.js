@@ -1,6 +1,6 @@
 'use strict'
 // The mathematical checks of solver 5.41, for the report. Some have a result that is known or can be counted a second way (they must pass), others measure (how much can still be won against the learned strategy).
-//   node tests/solver/validation.js <live541.dat> <live540.dat> <result.json> [part ...]      parts: chances, calls, clashes, ranges, folded, values, errors, doubts, unlearned, rivers, aces, sizes, prizes, river, situations, positions, textbook, known, recognise, best
+//   node tests/solver/validation.js <live541.dat> <live540.dat> <result.json> [part ...]      parts: chances, calls, clashes, ranges, folded, values, errors, doubts, unlearned, rivers, deep, aces, sizes, prizes, river, situations, positions, textbook, known, recognise, best
 // The result file is written after each part. Started again, it goes on with what is missing (for another strategy file or another source of the solver it begins anew).
 const fs = require('node:fs'), os = require('node:os'), path = require('node:path'), { spawnSync } = require('node:child_process'), { createHash } = require('node:crypto'), { sourceOf } = require('./helpers.js')
 const [data, past, out, ...parts] = process.argv.slice(2)
@@ -42,6 +42,7 @@ const listed = (part, plan, of) => {      // a list of runs, each saved at once
   inside('doubts', [data, 400, 12, 3], (x) => x.hands > 350 && x.told.spread < 1.15 && x.told.beyond2 < 0.06 && x.told.beyond3 < 0.01 && x.told.clear.claims > 1000 && x.told.clear.wrong < 0.01)
   inside('unlearned', [data, 20000], (x) => x.wrong === 0 && x.withoutPrice > 100)
   inside('rivers', [data, 150, 2], (x) => x.strange === 0 && x.answers > 200 && x.loss < 0.5 && x.above1 < 0.15 && x.beyond2 < 0.12 && x.beyond3 < 0.06)
+  inside('deep', [data, 60, 1000, 2], (x) => x.rivers === 60 && x.refused === 0 && x.lost < 0.025 && x.lost < x.whole.lost)
   // against players who act at random, folding aces before the flop is a mistake when only chips count: less than one time in a hundred, on average over random raise wars, for each number of raises
   inside('aces', [data, 400000], (x) => x.chips.every((k) => k.n > 10000 && k.fold < 0.01))
   // raises of every size before the flop, as at the table: nothing that loses for certain, no huge all-in that was never learned, and the larger the raise, the more is folded (2 points are allowed for the learning and the grid of sizes)
@@ -69,7 +70,7 @@ const listed = (part, plan, of) => {      // a list of runs, each saved at once
     if (!fs.existsSync(lines)) throw new Error(r.text); return { ok: r.ok, ...JSON.parse(fs.readFileSync(lines, 'utf8')) }
   })
   // A false alarm may not be more frequent than its mathematical limit (2.6 standard errors of the measurement above it are allowed for chance); every clear habit must be noticed within 300 hands.
-  // "folds" is no clear habit: that player gives up only about half as often again as the strategy, because most hands are clear cases for both. How often it is noticed is only reported.
+  // "folds" is no clear habit: that player gives up only a tenth to a quarter more often than the strategy, because most hands are clear cases for both. How often it is noticed is only reported.
   listed('recognise', NOTICE, ([players, bb, sessions, styles]) => {
     build('recognise541', source('recognise541.cpp')); const r = run('recognise541', [path.resolve(data), sessions, players, bb, 300, ...styles]); if (!r.ok) throw new Error(r.text); const rows = r.text.trim().split('\n').map((x) => JSON.parse(x))
     return { ok: rows.every((x) => x.style === 'learned' ? x.ever <= x.atMost + 2.6 * Math.sqrt(x.atMost * (1 - x.atMost) / x.sessions) : x.setting !== 'normal' || x.style === 'folds' || x.after.at(-1).adjusted >= 0.9), rows }

@@ -48,7 +48,7 @@ struct Answer {
 struct Tuning {
   double doubt = .08, calm = .02, noise = 1, small = .1, floor = .03, least = .05;      // calm: of the pot, small: big blinds
   double early = 10, prized = 2, adapted = 1, unmet = .5;                               // factors for the softness: before the flop, there with prize money, with a known opponent, without learned shares
-  double habit = .85, path = .1, gap = .01;                                             // river: how much a known opponent is held to his habits; learned part of what has already happened; near enough to the solution (a part of the pot)
+  double habit = .85, path = .1, gap = .01, rough = .5, deep = 8;      // river: how much a known opponent is held to his habits; learned part of what has already happened; near enough to the solution, too far from it to be used (parts of the pot); stacks as deep as so many pots are enough (0: always whole)
   double others = 1, seldom = .02, much = 2.7, bluff = .2;                                          // raises that the strategy hardly ever makes (Live::Odd, Live::rare): with less than this part of its hands; after the flop only those above so many times the pot, and over a bet all of them when our hand raises less often than this. seldom = 0: everything as it was learned, also the answers to raises that are never made (to check the calculation)
   long first = 1024, most = 16384; double work = 60000; bool solve = true, play = true, exact = true; int sizes = 1;      // sizes: 0 only the learned ones; 2 everything, also what is rare: when it is known how everybody plays, and for measuring
 };
@@ -630,30 +630,41 @@ struct Live {
     }
   }
   struct RiverPlay { River game; double base[2] = {}, per[2] = { 1, 1 }, pot = 1, shift = 0, gap = 0; std::vector<float> share, value, half; };      // per: chips for a unit of prize money; shift: from the start of the river to now; share, value: of all our hands at the decision (see River::answers); half: the values after half of the rounds
-  /** Builds and solves the river between us (side 0) and the last other player (side 1). hand: ours, or -1. */
-  bool river(RiverPlay& x, int hand) {
-    const int me = q.seat, he = __builtin_ctz(table.live() & ~(1u << me)); const Table& start = custom ? table : before; const std::vector<std::pair<int, int>> none; const auto& way = custom ? none : path;
+  /** Builds and solves the river between us (side 0) and the last other player (side 1). hand: ours, or -1. learn: false only builds it.
+   *  Very deep stacks: hardly any hand bets a hundred pots on the river. But in the few rounds that there is time for, the thousands of chips that such bets win and lose at the beginning drown everything else: with 300 big blinds each in a pot of two, 264 rounds gave away
+   *  four times as much as with the rest of the chips set aside, and the more chips, the worse. So the game has stacks of eight pots, or of three pots after a call of the largest bet so far. Everything at the decision itself is real, though: what needs more chips, the all-in
+   *  above all, gets a small game of its own (River::beside). And nothing is set aside when the opponent is known to go all-in even so. */
+  bool river(RiverPlay& x, int hand, bool learn = true) { bool often = false; if (!river(x, hand, learn, tuning.deep, often)) return false; if (!often) return true; often = false; return river(x, hand, learn, 0, often); }
+  bool river(RiverPlay& x, int hand, bool learn, double deep, bool& often) {
+    const int me = q.seat, he = __builtin_ctz(table.live() & ~(1u << me)); const Table& full = custom ? table : before; Table start = full; const std::vector<std::pair<int, int>> none; const auto& way = custom ? none : path; x = RiverPlay{}; River& game = x.game;
+    if (deep > 0) {      // so deep that every usual size still has its room over the largest bet so far
+      const double pot = std::max(1, full.pot()); int most = full.currentBet; for (const auto& y : way) most = std::max(most, y.second); const double limit = std::max(deep * pot, most + 3 * (pot + 2. * most));
+      for (int p : { me, he }) if (const double left_ = std::max(1., limit - start.bet[p]); start.stack[p] > 1.5 * left_) { game.aside[p] = start.stack[p] - int(left_); start.stack[p] = int(left_); }
+    }
+    const bool cut = game.aside[me] > 0 || game.aside[he] > 0; const auto chips = [](const Table& t) { long n = t.pot(); for (int i = 0; i < SEATS; i++) n += t.stack[i]; return n; }; const long inside = chips(start);
     std::vector<float> a = custom ? range[me] : early[me], b = custom ? range[he] : early[he]; if (thinned) for (int h = 0; h < COMBOS; h++) { a[size_t(h)] *= float(part(h)); b[size_t(h)] *= float(part(h)); } float top = 0; for (float y : a) top = std::max(top, y); if (hand >= 0) a[size_t(hand)] = std::max(a[size_t(hand)], .02f * top); const float* r[2] = { a.data(), b.data() }; const int seats[2] = { me, he };
     Board board; uint8_t c[5]; for (int i = 0; i < 5; i++) c[i] = uint8_t(q.board[i]); board.set(c, 5); x.pot = std::max(1, start.pot()); if (money.on) for (int k = 0; k < 2; k++) { int s[SEATS]; for (int i = 0; i < SEATS; i++) s[i] = q.chips[i]; x.base[k] = money.value(s, seats[k]); x.per[k] = std::max(rate[seats[k]], 1e-12); }
     const auto worth_ = [&](const Table& t, bool, float (*u)[3]) {
+      const bool all = !cut || chips(t) != inside; const Table& from = all ? full : start;      // all: the chips that were set aside are at the table here
       for (int k = 0; k < 2; k++) for (int y = 0; y < 3; y++) {
         uint32_t s[SEATS] = {}; s[seats[k]] = uint32_t(1 + y); s[seats[1 - k]] = 2; double won[SEATS]; t.settle(s, won); const int p = seats[k];
-        if (money.on) { int after[SEATS]; for (int i = 0; i < SEATS; i++) after[i] = t.stack[i] + int(won[i]); u[k][y] = float((money.value(after, p) - x.base[k]) * x.per[k] / x.pot); }
-        else u[k][y] = float((t.stack[p] + won[p] - (q.rake ? raked(t, won, p) : 0) - start.stack[p]) / x.pot);
+        if (money.on) { int after[SEATS]; for (int i = 0; i < SEATS; i++) after[i] = t.stack[i] + (all ? 0 : game.aside[i]) + int(won[i]); u[k][y] = float((money.value(after, p) - x.base[k]) * x.per[k] / x.pot); }
+        else u[k][y] = float((t.stack[p] + won[p] - (q.rake ? raked(t, won, p) : 0) - from.stack[p]) / x.pot);
       }
     };
-    River& game = x.game; Hands held; const auto habit = [&](const Table& t, const River::Node& k, int who, std::vector<float>& y) {
+    Hands held; const auto habit = [&](const Table& t, const River::Node& k, int who, std::vector<float>& y) {
       const bool his = who == 1; const Model& m = model[he]; double part = 0;
       if (his && m.on && m.use[kindOf(t)]) { const double n = q.seen[he].count(kindOf(t)); part = tuning.habit * n / (n + 8); }
       if (k.path >= 0) part = std::max(part, tuning.path); if (part <= 0) return 0.f;
       if (his && !held.n) { const River::Side& s = game.side[who]; for (int i = 0; i < s.n; i++) { held.mass[group[2 * COMBOS + size_t(s.combo[size_t(i)])]] += s.reach[size_t(i)]; held.all += s.reach[size_t(i)]; } sorted(held, 3); }
       habits(t, k, game.side[who], his ? &m : nullptr, held, y);
+      if (cut && his && k.act[k.n - 1] == ALLIN) { const River::Side& s = game.side[who]; double sum = 0; for (int i = 0; i < s.n; i++) sum += s.reach[size_t(i)] * y[size_t(k.n - 1) * size_t(s.n) + size_t(i)]; often |= m.on && m.use[kindOf(t)] && sum > .02; }
       // Somebody has done this, however seldom the strategy does it: a tenth of the habit does it with every hand. Without that no hand might be left for it, and nobody would learn what comes after it.
       if (k.path >= 0) { const size_t n = size_t(game.side[who].n); for (float& x : y) x *= .9f; for (size_t i = 0; i < n; i++) y[size_t(k.path) * n + i] += .1f; } return float(part);
     };
-    game.build(board, start, seats, r, way, worth_, habit, q.also); if (game.here < 0 || !game.side[0].n || !game.side[1].n) return false;
+    game.build(board, start, seats, r, way, worth_, habit, q.also); if (game.here < 0 || !game.side[0].n || !game.side[1].n) return false; if (!learn || often) return true;
     const double size_ = double(game.nodes.size() + game.ends.size() / 2) * double(game.side[0].n + game.side[1].n), scale = q.effort <= 0 ? .4 : q.effort == 1 ? .7 : q.effort == 2 ? 1 : q.effort == 3 ? 3 : 10;
-    x.shift = money.on ? x.base[0] : start.stack[me] - table.stack[me]; const int first = int(std::clamp(1.8e7 / size_, 60., 250.) * scale), last = q.effort < 2 ? first : std::max(first, std::min(4 * first, int(7.2e7 / size_ * scale))); game.learn(first / 2); if (!game.answers(0, x.share, x.value)) return false; const int h = hand < 0 ? -1 : game.find(0, hand);
+    x.shift = money.on ? x.base[0] : full.stack[me] - table.stack[me]; const int first = int(std::clamp(1.8e7 / size_, 60., 250.) * scale), last = q.effort < 2 ? first : std::max(first, std::min(4 * first, int(7.2e7 / size_ * scale))); const int small = q.effort < 2 ? 200 : 400; game.small = small / 2; game.learn(first / 2); if (!game.answers(0, x.share, x.value)) return false; game.small = small; const int h = hand < 0 ? -1 : game.find(0, hand);
     // Large games need more rounds, most do not; and sometimes our own hand is not settled yet, though the whole is. With less effort than usual nothing is added: such a question comes again because its answer was late.
     for (int until = first;; until = std::min(2 * until, last)) {
       x.half.swap(x.value); game.learn(until - game.rounds); if (!game.answers(0, x.share, x.value)) return false; x.gap = game.missing(); if (until >= last) return true;
@@ -661,7 +672,7 @@ struct Live {
     }
   }
   bool solve(Answer& out) {
-    const int hand = T.combo[q.card[0]][q.card[1]]; RiverPlay x_; if (!river(x_, hand)) return false; River& game = x_.game; const int h = game.find(0, hand); if (h < 0) return false;
+    const int hand = T.combo[q.card[0]][q.card[1]]; RiverPlay x_; if (!river(x_, hand) || !(x_.gap <= tuning.rough)) return false; River& game = x_.game; const int h = game.find(0, hand); if (h < 0) return false;
     const auto& k = game.nodes[size_t(game.here)]; const size_t n = size_t(game.side[0].n), m = size_t(k.n); std::vector<double> x(out.choices.size(), 0.); double all = 0; const double factor = x_.pot / x_.per[0]; for (size_t a = 0; a < m; a++) if (!(std::abs(x_.value[a * n + size_t(h)]) < 1e30f)) return false;
     out.gap = x_.gap; out.deals = game.rounds; out.method = "solved";
     // the choices of the tree and those of the list are the same bets, or nearly: each one of the list gets the value of the nearest one of the tree, and the nearest one its share
