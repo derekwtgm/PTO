@@ -82,13 +82,13 @@ test('a line becomes a situation in which the position has to act, or a sentence
 test('a raise without a size gets the usual one, but none that makes the rest impossible', async () => {
   // 10 BB: this solver goes all-in with nearly everything, but then nobody could raise again
   const often = (h, i, p) => i === (p.legal.canCheck ? 1 : 2) + 2 ? 900 : i === 1 ? 100 : 0, L = library(new Told((q) => invented(q, { hand: often, value: (c, p, h) => c.type === 'raise' ? h - 80 : 0 })))
-  const one = await L.call('POST /api/library/chart', { players: 6, depthBB: 10, position: 'BB', facing: 'CO raise' }); assert.match(one.ask.facing, /^CO raise [\d.]+$/, 'all-in is a line of its own'); assert.equal(one.spot.actions[2].type, 'raise'); assert.notEqual(one.spot.actions[2].amount, 1000)
-  const two = await L.call('POST /api/library/chart', { players: 6, depthBB: 10, position: 'CO', facing: 'CO raise, BTN raise' }); assert.equal(two.here.position, 'CO'); assert.equal(two.what, 'chart'); assert.equal(two.strategy.hands, 169); assert.match(two.words, /^CO: CO raises to [\d.]+ BB, BTN raises again to [\d.]+ BB \(6 players, 10 BB\)$/)
+  const one = await L.call('GET /api/library/chart', { players: 6, depthBB: 10, position: 'BB', facing: 'CO raise' }); assert.match(one.ask.facing, /^CO raise [\d.]+$/, 'all-in is a line of its own'); assert.equal(one.spot.actions[2].type, 'raise'); assert.notEqual(one.spot.actions[2].amount, 1000)
+  const two = await L.call('GET /api/library/chart', { players: 6, depthBB: 10, position: 'CO', facing: 'CO raise, BTN raise' }); assert.equal(two.here.position, 'CO'); assert.equal(two.what, 'chart'); assert.equal(two.strategy.hands, 169); assert.match(two.words, /^CO: CO raises to [\d.]+ BB, BTN raises again to [\d.]+ BB \(6 players, 10 BB\)$/)
   for (const q of L.ctx.solver.asked) assert.equal(q.lane, 'study')
   await L.close()
   // this one likes to raise to 5 of the 10 big blinds; then only one more raise would fit, and three are asked for
-  const middle = library(new Told((q) => invented(q, { hand: (h, i) => i === 3 ? 900 : i === 1 ? 100 : 0 }))), first = await middle.call('POST /api/library/chart', { players: 6, depthBB: 10, position: 'BB', facing: 'CO raise' }); assert.equal(first.ask.facing, 'CO raise 5')
-  const four = await middle.call('POST /api/library/chart', { players: 6, depthBB: 10, position: 'CO', facing: 'CO raise, BTN raise, CO raise, BTN raise' }); assert.equal(four.here.position, 'CO'); assert.equal(four.spot.actions.filter((a) => a.type === 'raise').length, 4); assert.ok(four.spot.actions[2].amount < 500, JSON.stringify(four.ask.facing))
+  const middle = library(new Told((q) => invented(q, { hand: (h, i) => i === 3 ? 900 : i === 1 ? 100 : 0 }))), first = await middle.call('GET /api/library/chart', { players: 6, depthBB: 10, position: 'BB', facing: 'CO raise' }); assert.equal(first.ask.facing, 'CO raise 5')
+  const four = await middle.call('GET /api/library/chart', { players: 6, depthBB: 10, position: 'CO', facing: 'CO raise, BTN raise, CO raise, BTN raise' }); assert.equal(four.here.position, 'CO'); assert.equal(four.spot.actions.filter((a) => a.type === 'raise').length, 4); assert.ok(four.spot.actions[2].amount < 500, JSON.stringify(four.ask.facing))
   await middle.close()
 })
 
@@ -98,7 +98,7 @@ test('a chart keeps the line that was played, and says which hands were never le
   const S = new Told((q) => {
     const cards = q.args[0] === '--live541' && read(q).p.cards; if (cards && handIn(cards) === 7) throw refused(trouble, 'no hands fit together')
     return invented(q, { hand: (h, i) => h < 20 ? -1 : i === 0 ? 1000 : 0, value: (c, p) => c.type === 'raise' ? handIn(p.cards) - 15 + c.amount / 1e6 : 0 })
-  }), L = library(S), chart = (o) => L.call('POST /api/library/chart', { players: 6, depthBB: 100, ...o })
+  }), L = library(S), chart = (o) => L.call('GET /api/library/chart', { players: 6, depthBB: 100, ...o })
   const a = await chart({ position: 'BB', facing: 'UTG limp, SB call' }); assert.equal(a.ask.facing, 'UTG limp, SB limp'); assert.match(a.words, /^BB: UTG only calls the big blind, SB only calls the big blind \(6 players, 100 BB\)$/); assert.equal((await chart({ position: 'BB', facing: 'co raise 3, btn call' })).ask.facing, 'CO raise 3, BTN call'); assert.equal((await chart({ position: 'BB', facing: 'CO raise 100' })).ask.facing, 'CO all-in')
   // each of the twenty is asked for by itself and takes what is worth most
   assert.deepEqual(a.strategy.played, Array.from({ length: 20 }, (_, h) => h).filter((h) => h !== 7)); assert.equal(a.strategy.unlearned, 1); const last = a.strategy.choices.length - 1; assert.deepEqual([0, 15, 16, 19, 20].map((h) => a.strategy.shares[last][h]), [0, 1000, 1000, 1000, 0]); assert.deepEqual(a.strategy.shares.map((r) => r[7]), a.strategy.choices.map(() => -1)); assert.deepEqual(a.strategy.shares.map((r) => r[14]), a.strategy.choices.map((c, i) => i ? 0 : 1000))
@@ -109,7 +109,7 @@ test('a chart keeps the line that was played, and says which hands were never le
 })
 
 test('a chart for which many hands have to be played out becomes a job that says how far it is', async () => {
-  let open = charts.QUICK; const soon = () => new Promise((go) => setTimeout(go, 2)), S = new Told(async (q) => { await soon(); return invented(q, { hand: (h, i) => h < open ? -1 : i === 0 ? 1000 : 0, value: (c) => c.type === 'call' ? 5 : 0 }) }), L = library(S), chart = () => L.call('POST /api/library/chart', { players: 6, depthBB: 100, position: 'CO' })
+  let open = charts.QUICK; const soon = () => new Promise((go) => setTimeout(go, 2)), S = new Told(async (q) => { await soon(); return invented(q, { hand: (h, i) => h < open ? -1 : i === 0 ? 1000 : 0, value: (c) => c.type === 'call' ? 5 : 0 }) }), L = library(S), chart = () => L.call('GET /api/library/chart', { players: 6, depthBB: 100, position: 'CO' })
   assert.equal((await chart()).strategy.played.length, charts.QUICK); open++; S.asked.length = 0
   const { job, ...more } = await chart(); assert.ok(job); assert.deepEqual(more, {}); const said = new Set(); for (let x; (x = (await L.call('GET /api/library/calculation', { id: job })).job); await soon()) said.add(x.text)
   assert.ok([...said].some((x) => /^Playing out hand \d+ of 41$/.test(x)), [...said].join()); const r = await L.finished({ job }), call = r.strategy.choices.findIndex((c) => c.type === 'call'); assert.equal(r.what, 'chart'); assert.equal(r.strategy.played.length, open); assert.ok(r.strategy.shares[call].slice(0, open).every((x) => x === 1000) && r.strategy.shares[call][open] === 0)
@@ -126,16 +126,16 @@ test('the menu names every line, and only possible ones', async () => {
 })
 
 test('a chart of 5.39 asks every starting hand once, as a job; one of 5.40 has no values', async () => {
-  const L = library(new Told((q) => invented(q, { value: (c) => c.type === 'raise' ? (Number(q.wire.split(' ')[5]) >> 2) * 10 - 60 : c.type === 'call' ? -5 : 0 }))), r = await L.finished(await L.call('POST /api/library/chart', { players: 6, depthBB: 20, position: 'BB', facing: 'CO raise 2.5', version: '5.39' }))
+  const L = library(new Told((q) => invented(q, { value: (c) => c.type === 'raise' ? (Number(q.wire.split(' ')[5]) >> 2) * 10 - 60 : c.type === 'call' ? -5 : 0 }))), r = await L.finished(await L.call('GET /api/library/chart', { players: 6, depthBB: 20, position: 'BB', facing: 'CO raise 2.5', version: '5.39' }))
   const own = L.ctx.solver.asked.filter((q) => q.args[0] === '--live539'); assert.equal(own.length, 169); assert.equal(new Set(own.map((q) => q.wire.split(' ').slice(5, 7).join())).size, 169); assert.equal(r.strategy.version, '5.39'); assert.equal(r.strategy.ranges, null); assert.deepEqual(r.versions, ['5.39'])
   const s = r.strategy; for (let h = 0; h < 169; h++) assert.equal(s.shares.reduce((a, x) => a + x[h], 0), 1000); assert.ok(s.shares[0][0] === 1000 && s.shares[0][168] === 0, 'low cards fold, aces do not'); assert.ok(r.notes.some((x) => x.startsWith('5.39 does not know')))
-  await assert.rejects(L.call('POST /api/library/chart', { players: 6, depthBB: 20, position: 'CO', facing: 'push', version: '5.40' }), says('no-values', /5.40 cannot say/))
-  const push = await L.finished(await L.call('POST /api/library/chart', { players: 6, depthBB: 20, position: 'CO', facing: 'push', version: '5.39' })); assert.deepEqual(push.strategy.choices.map((c) => [c.type, c.amount]), [['fold', 0], ['raise', 2000]])
+  await assert.rejects(L.call('GET /api/library/chart', { players: 6, depthBB: 20, position: 'CO', facing: 'push', version: '5.40' }), says('no-values', /5.40 cannot say/))
+  const push = await L.finished(await L.call('GET /api/library/chart', { players: 6, depthBB: 20, position: 'CO', facing: 'push', version: '5.39' })); assert.deepEqual(push.strategy.choices.map((c) => [c.type, c.amount]), [['fold', 0], ['raise', 2000]])
   await L.close()
 })
 
 /** A chart, also one that comes as a job because many hands were never learned. */
-const made = async (L, body) => { const r = await L.call('POST /api/library/chart', body); return r.job ? L.finished(r) : r }
+const made = async (L, body) => { const r = await L.call('GET /api/library/chart', body); return r.job ? L.finished(r) : r }
 
 /** Every line of the menu of one table: how many charts there are, and what is missing in them. */
 async function sweep(L, base, seen) {

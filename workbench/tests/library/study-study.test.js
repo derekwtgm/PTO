@@ -148,13 +148,13 @@ test('one version without a result does not spoil the comparison', async () => {
 
 // ------------------------------------------------------------------ when something goes wrong
 
-const s = { stacks: [10000, 10000], cards: 'AhKd' }
+const s = { stacks: [10000, 10000], cards: 'AhKd' }, at = (name) => (name === 'chart' ? 'GET' : 'POST') + ' /api/library/' + name
 test('a solver that fails: a clear sentence, and nothing is kept', async () => {
   for (const [fail, code, words] of [[() => { throw refused('missing', 'The solver program is missing.') }, 'missing', /^The solver program is missing\.$/], [() => { throw refused('blocked', 'Windows did not allow it.') }, 'blocked', /Windows did not allow/], [() => { throw refused('not-ready', 'The solver is starting') }, 'not-ready', /is starting/], [() => { throw refused('late', 'x') }, 'late', /took too long/], [() => { throw refused('crash', 'x') }, 'crash', /stopped unexpectedly/], [() => { throw refused('refused-input', 'no result') }, 'no-result', /found no result/],
     [() => { throw refused('bad-reply', 'x') }, 'bad-reply', /could not be used/], [() => ({}), 'wrong-solver', /could not be used/], [() => null, 'bad-reply', /could not be used/], [(q) => ({ ...invented(q), id: 77 }), 'wrong-solver', /could not be used/], [(q) => ({ ...invented(q), choices: [] }), 'bad-reply', /could not be used/], [(q) => ({ ...invented(q), choices: null, shares: null }), 'bad-reply', /could not be used/], [(q) => q.nothing.there, 'internal', /could not be used/]]) {
     const L = library(new Told(fail), { hands: [HAND()] })
-    for (const [name, body] of [['answer', { spot: s }], ['node', { spot: s }], ['chart', { position: 'BB', facing: 'CO raise 3' }]]) await assert.rejects(L.call('POST /api/library/' + name, body), says(code, words), name + ' ' + code)
-    for (const [name, body] of [['compare', { spot: s }], ['review', { ids: ['aaaaaaaa'] }], ['chart', { position: 'BB', facing: 'CO raise 3', version: '5.39' }]]) await assert.rejects(async () => L.finished(await L.call('POST /api/library/' + name, body)), (e) => e instanceof UserError && words.test(e.message), name + ' ' + code)
+    for (const [name, body] of [['answer', { spot: s }], ['node', { spot: s }], ['chart', { position: 'BB', facing: 'CO raise 3' }]]) await assert.rejects(L.call(at(name), body), says(code, words), name + ' ' + code)
+    for (const [name, body] of [['compare', { spot: s }], ['review', { ids: ['aaaaaaaa'] }], ['chart', { position: 'BB', facing: 'CO raise 3', version: '5.39' }]]) await assert.rejects(async () => L.finished(await L.call(at(name), body)), (e) => e instanceof UserError && words.test(e.message), name + ' ' + code)
     assert.equal(L.changed.length, 0); assert.equal(L.hand('aaaaaaaa').review, null); assert.equal(L.study.count, undefined); assert.deepEqual(await L.call('GET /api/library/calculations'), { calculations: [] }); assert.equal(L.log.length > 0, ['bad-reply', 'wrong-solver', 'internal'].includes(code), code); await L.close()
   }
 })
@@ -177,12 +177,12 @@ test('a review that is cancelled keeps the finished hands and nothing of the oth
 
 test('a comparison and a chart of 5.39 can be cancelled', async () => {
   for (const [name, body] of [['compare', { spot: s }], ['chart', { position: 'CO', version: '5.39' }]]) {
-    const S = new Told((q) => S.asked.length > 1 ? new Promise(() => {}) : invented(q)), L = library(S), { job } = await L.call('POST /api/library/' + name, body); await soon(() => S.asked.length > 1); L.jobs.cancel(job); await L.jobs.idle(); assert.equal(S.open, 0); await assert.rejects(L.call('GET /api/library/calculation', { id: job }), says('cancelled', /cancelled/)); assert.equal(L.log.length, 0, L.log[0]); await L.close()
+    const S = new Told((q) => S.asked.length > 1 ? new Promise(() => {}) : invented(q)), L = library(S), { job } = await L.call(at(name), body); await soon(() => S.asked.length > 1); L.jobs.cancel(job); await L.jobs.idle(); assert.equal(S.open, 0); await assert.rejects(L.call('GET /api/library/calculation', { id: job }), says('cancelled', /cancelled/)); assert.equal(L.log.length, 0, L.log[0]); await L.close()
   }
 })
 
 test('the emergency stop ends what the page waits for, and what the solver withdraws is told as such', async () => {
-  const S = new Told(() => new Promise(() => {})), L = library(S, { hands: [HAND()] }), waiting = [L.call('POST /api/library/answer', { spot: s }), L.call('POST /api/library/node', { spot: s }), L.call('POST /api/library/chart', { position: 'CO' })].map((x) => assert.rejects(x, says('aborted', /was stopped/)))
+  const S = new Told(() => new Promise(() => {})), L = library(S, { hands: [HAND()] }), waiting = [L.call('POST /api/library/answer', { spot: s }), L.call('POST /api/library/node', { spot: s }), L.call('GET /api/library/chart', { position: 'CO' })].map((x) => assert.rejects(x, says('aborted', /was stopped/)))
   await soon(() => S.open === 3); L.study.halt(); await Promise.all(waiting); assert.equal(S.open, 0); await L.close()
   const gone = library(new Told(() => { throw refused('aborted', 'The question was withdrawn') }), { hands: [HAND()] }); for (const [name, body] of [['review', { ids: ['aaaaaaaa'] }], ['compare', { spot: s }]]) await assert.rejects(async () => gone.finished(await gone.call('POST /api/library/' + name, body)), says('aborted', /^The calculation was stopped\.$/), name); assert.equal(gone.hand('aaaaaaaa').review, null); await gone.close()
   let n = 0; const half = library(new Told((q) => { if (++n > 8) throw refused('aborted', 'The question was withdrawn'); return invented(q, { value: TASTE }) }), { hands: [HAND(), HAND({ id: 'bbbbbbbb' })] })

@@ -234,7 +234,7 @@ function create({ node, decision, each, slots, job, result, now, here }) {
     return result(words, { ...ask, facing: line }, version, { bb: at.bb, spot: at.situation, here: here(at), strategy: strategy(answer, at), notes })
   }
 
-  /** The reply to POST /api/library/chart: the chart, or { job } when it takes longer. */
+  /** The reply to GET /api/library/chart: the chart, or { job } when it takes longer. */
   async function chart(body) {
     const o = wanted(body), { push } = readLine(o.line, o.names), quick = o.version === '5.40' || (o.version === '5.41' && !push)
     return (quick && await now((signal) => make(o, { signal, most: QUICK }))) || job('chart', 'Making the chart for ' + o.position, (x) => make(o, x))

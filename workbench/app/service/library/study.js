@@ -370,7 +370,6 @@ function create(ctx) {
       const o = { seat, version: versionOf(version, ['5.41', '5.40']), against: againstOf(against) }, list = [...new Set(ids)]
       return job('review', list.length > 1 ? 'Reviewing ' + list.length + ' hands' : 'Reviewing a hand', (x) => review(list, o, x))
     },
-    'POST /api/library/chart': async (body) => { const x = await maker.chart(body); return x.job ? x : reply(x) },
     'GET /api/library/chart': async (query) => { const x = await maker.chart(Object.fromEntries(query)); return x.job ? x : reply(x) },
     'GET /api/library/chart/options': (query) => maker.options(Object.fromEntries(query)),
     'GET /api/library/calculations': () => ({ calculations: kept.list().map(lineOf) }),
