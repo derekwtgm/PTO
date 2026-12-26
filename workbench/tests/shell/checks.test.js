@@ -8,10 +8,12 @@ const { History } = require(path.join(SERVICE, 'history.js')), { GPU_TEXT } = re
 const PINS = require(path.join(ROOT, 'tools/inputs.json')), { version, build } = PINS.solver, PIN = PINS.linux['solver/mwcli'].sha256, SENTENCE = /^[A-Z0-9"].*[.…]$/
 /** The files of the solver in a folder of their own: the program and what it has learned, for 5.41 and for 5.40. */
 const LEARNED = ['live541.dat', 'live540.dat']
-const copy = () => { const dir = folder('solver'), exe = path.join(dir, 'mwcli'); for (const f of ['mwcli', ...LEARNED]) fs.copyFileSync(path.join(INPUTS, 'linux', f), path.join(dir, f)); fs.chmodSync(exe, 0o755); return exe }
+// Each copy has 350 MB, so none outlives its test: all together would fill the disk.
+const copies = [], own = (name) => { const dir = folder(name); copies.push(dir); return dir }; test.afterEach(() => { for (const dir of copies.splice(0)) fs.rmSync(dir, { recursive: true, force: true }) })
+const copy = () => { const dir = own('solver'), exe = path.join(dir, 'mwcli'); for (const f of ['mwcli', ...LEARNED]) fs.copyFileSync(path.join(INPUTS, 'linux', f), path.join(dir, f)); fs.chmodSync(exe, 0o755); return exe }
 const beside = (exe, name) => path.join(path.dirname(exe), name)
 /** A stand-in for the solver program: a shell script with its own hash. */
-const script = (text) => { const exe = path.join(folder('script'), 'mwcli'); fs.writeFileSync(exe, '#!/bin/sh\n' + text, { mode: 0o755 }); for (const f of LEARNED) fs.copyFileSync(path.join(INPUTS, 'linux', f), beside(exe, f)); return { exe, sha256: require('node:crypto').createHash('sha256').update(fs.readFileSync(exe)).digest('hex') } }
+const script = (text) => { const exe = path.join(own('script'), 'mwcli'); fs.writeFileSync(exe, '#!/bin/sh\n' + text, { mode: 0o755 }); for (const f of LEARNED) fs.copyFileSync(path.join(INPUTS, 'linux', f), beside(exe, f)); return { exe, sha256: require('node:crypto').createHash('sha256').update(fs.readFileSync(exe)).digest('hex') } }
 const { EventEmitter } = require('node:events')
 
 function parts({ exe = copy(), sha256 = PIN, data = folder('data'), files = () => null, hotkey, launcher = true, restarted = 0, plan, slots, graphics } = {}) {

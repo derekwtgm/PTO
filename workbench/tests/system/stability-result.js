@@ -123,7 +123,7 @@ function resultOf({ plan, lines, checked, program, unchecked = [] }) {
   const failed = limits.filter((x) => x.verdict === 'failed'), open = limits.filter((x) => x.verdict === 'not tested')
 
   const cpu = samples.map((x) => x.cpu).filter(Number.isFinite), cards = samples.map((x) => x.gpu).filter(Boolean), used = samples.map((x) => x.usedMB).filter(Number.isFinite), solvers = samples.map((x) => x.solvers).filter(Boolean)
-  const life = p.lives.filter((l) => l.samples.length > 1 && l.samples.at(-1).service && l.samples[0].service && l.samples.at(-1).at > l.samples[0].at), rate = (k) => { const s = life.reduce((n, l) => n + l.samples.at(-1).service[k] - l.samples[0].service[k], 0), t = life.reduce((n, l) => n + l.samples.at(-1).at - l.samples[0].at, 0) / 1000; return t && Number.isFinite(s) ? one(s / t * 100) : null }
+  const life = p.lives.filter((l) => l.samples.length > 1 && l.samples.at(-1).service && l.samples[0].service && l.samples.at(-1).at > l.samples[0].at), rate = (k) => { const at = (x) => x.service[k] ?? NaN, s = life.reduce((n, l) => n + at(l.samples.at(-1)) - at(l.samples[0]), 0), t = life.reduce((n, l) => n + l.samples.at(-1).at - l.samples[0].at, 0) / 1000; return t && Number.isFinite(s) ? one(s / t * 100) : null }
   return {
     test: 'long run of the complete program', complete, verdict: failed.length ? 'failed' : !complete ? 'not finished' : open.length ? 'passed, but not everything was tested' : 'passed', gaveUp: p.gaveUp, limits,
     ranOn: p.ranOn, program, startedAt: p.startedAt && new Date(p.startedAt).toISOString(), endedAt: p.endedAt && new Date(p.endedAt).toISOString(), solver: plan.solver, settings: plan.settings, leftOut: plan.leftOut,

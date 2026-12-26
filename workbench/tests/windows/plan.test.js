@@ -74,6 +74,8 @@ test('the workflow and long.js: twelve parts, each after the one before, and the
   const { long } = flow.jobs, watch = long.steps.filter((s) => /long\.js watch/.test(s.run)); assert.deepEqual(watch.map((s) => Number(/watch (\d+)/.exec(s.run)[1])), Array.from({ length: 12 }, (_, i) => i + 1)); assert.match(fs.readFileSync(path.join(__dirname, 'long.js'), 'utf8'), /PARTS = 12, SPAN = 27\b/); assert.ok(12 * 27 + 20 < long['timeout-minutes'] && long['timeout-minutes'] < 360)
   watch.forEach((s, i) => { assert.equal(s.id, 'w' + (i + 1)); assert.ok(s.name.startsWith('Part ' + (i + 1) + ' of 12')); if (i) assert.ok(s.if.includes('steps.w' + i + '.outputs.running') && s.name.includes('steps.w' + i + '.outputs.now')) }); assert.equal(long.strategy['max-parallel'], 1)
   for (const s of long.steps.filter((x) => /long\.js save/.test(x.run))) { const next = long.steps[long.steps.indexOf(s) + 1], folder = /--to "\$RUNNER_TEMP\/([\w-]+)"/.exec(s.run)[1]; assert.ok(next.with.path.endsWith('/' + folder) && next.if.includes('steps.' + s.id + '.outcome')); assert.match(next.with.name, /^long-state-\$\{\{ matrix\.leg \}\}-/) }
+  // the last state goes to the next job whether the run has reached its end or not: only so the next job sees that there is nothing left to do
+  const last = long.steps.find((s) => s.id === 'last'); assert.equal(long.steps.findIndex((s) => s.id === 'finish') + 1, long.steps.indexOf(last)); assert.ok(last.if.includes("steps.finish.outputs.left != ''"), last.if); assert.match(fs.readFileSync(path.join(__dirname, 'long.js'), 'utf8'), /outputs\(\{ left: !x \}\)/)
 })
 
 test('the request in the repository is one that works', { skip: !fs.existsSync(REQUEST) && 'not in this copy of the source' }, () => { plan(fs.readFileSync(REQUEST, 'utf8')) })
