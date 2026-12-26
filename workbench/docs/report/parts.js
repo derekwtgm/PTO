@@ -8,9 +8,9 @@ const range = (x, plusMinus, decimals = 0) => signed(x, decimals) + ' ± ' + num
 
 /** head: names of the columns. rows: lists of cells, or a text (a heading over the whole width). A cell can be { html }, everything else is escaped. left: so many first columns are text. */
 function table({ head, rows, left = 1, className = '' }) {
-  const cell = (x) => x !== null && typeof x === 'object' ? x.html : esc(x ?? '–'), side = (i) => i < left ? '' : ' class="num"'
-  return '<table class="plain-table ' + className + '"><tr>' + head.map((x, i) => '<th' + side(i) + '>' + cell(x) + '</th>').join('') + '</tr>' +
-    rows.map((r) => typeof r === 'string' ? '<tr class="head"><td colspan="' + head.length + '">' + esc(r) + '</td></tr>' : '<tr>' + r.map((x, i) => '<td' + side(i) + '>' + cell(x) + '</td>').join('') + '</tr>').join('') + '</table>'
+  const cell = (x) => x !== null && typeof x === 'object' ? x.html : esc(x ?? '–'), side = (i, x) => i < left ? '' : ' class="num' + (typeof x === 'string' && x.length <= 26 ? ' short' : '') + '"'      // short: numbers that must not be cut into two lines
+  return '<table class="plain-table ' + className + '"><thead><tr>' + head.map((x, i) => '<th' + side(i) + '>' + cell(x) + '</th>').join('') + '</tr></thead><tbody>' +
+    rows.map((r) => typeof r === 'string' ? '<tr class="head"><td colspan="' + head.length + '">' + esc(r) + '</td></tr>' : '<tr>' + r.map((x, i) => '<td' + side(i, x) + '>' + cell(x) + '</td>').join('') + '</tr>').join('') + '</tbody></table>'
 }
 
 // Colours of the charts: fixed for each version of the solver, in all reports. Checked for colour-blind readers (dataviz: slots 1 to 3).
