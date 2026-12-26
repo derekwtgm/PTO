@@ -61,7 +61,7 @@ export function createReview({ tell, online, go, part }) {
     show(tabs, has); show(star, has); show(heading, !has); for (const [name, x] of Object.entries(views)) show(x, name === now)
     for (const box of tabs.querySelectorAll('input')) { const yes = box.value === view; if (box.checked !== yes) box.checked = yes }
     if (has) { player.reach({ previous: !!beside.previous, next: !!beside.next }); const yes = data.hand.star === true; setIcon(star.firstChild, yes ? 'starred' : 'star'); attr(star, 'aria-pressed', String(yes)); attr(star, 'aria-label', 'Star: ' + nameOf(data.hand)) }
-    enable(); kept.of(has ? data.hand.id : null); if (now !== seen) { seen = now; scroll.scrollTop = tops[now] ?? 0; if (now === 'review') decisions.shown() }
+    enable(); kept.of(has ? data.hand.id : null); kept.update(had, visible && now === 'calculations'); if (now !== seen) { seen = now; scroll.scrollTop = tops[now] ?? 0; if (now === 'review') decisions.shown() }
   }
   function enable() { able(star, online()); decisions.enable(); notes.enable(); kept.enable() }
   draw()

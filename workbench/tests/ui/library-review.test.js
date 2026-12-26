@@ -292,6 +292,8 @@ ui('kept calculations beside a hand: the list says that it holds those of all ha
   const lines = async () => (await d.page.locator('.calculation').allInnerTexts()).map(plain), hint = d.page.locator('.study-view:visible > .hint:visible'), more = async () => { await d.page.click('#kept-more'); return lines() }
   await d.tab('library'); await d.page.click('label:has(input[name=library-view][value=review])'); await until(async () => (await lines()).length === 50); assert.equal(await hint.count(), 0, 'here the heading says it'); const list = await more(); assert.deepEqual(list.slice(-2).map((x) => x.split(' today, ')[0]), ['Two', 'One']); assert.match(list.at(-3), /today, \d\d:\d\d · solver 5\.41$/); assert.equal(list.at(-3).split(words).length, 2, 'the title says it already')
   for (const [x, title, second] of [[h, 'One', 'Another 59'], [other, 'Two', 'Another 59'], [h, 'One', 'Another 59']]) { await open(d, x); await view(d, 'calculations'); assert.equal(plain(await hint.innerText()), all); const [a, b] = await lines(); assert.ok(a.startsWith(title + ' today, ') && a.includes(' · this hand · '), a); assert.ok(b.startsWith(second) && !b.includes('this hand'), b) } await d.clean('beside a hand')
+  // what was kept a moment ago is there when the list is opened, not only with the next state (from here on the app sends none, but holds the connection)
+  clearInterval(d.f.beat); await view(d, 'review'); keep(of(h), 'New'); library.changed(); await still(d); d.f.beat = setInterval(() => { for (const s of d.f.streams) s.write('\n') }, 1000); await view(d, 'calculations'); await d.page.waitForFunction(() => document.querySelector('.calculation').innerText.startsWith('New'), null, { timeout: 20000 })
 })
 
 // ---- the notes of the user
