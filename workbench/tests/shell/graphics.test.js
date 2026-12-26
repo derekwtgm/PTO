@@ -17,7 +17,7 @@ const FIRST = '\n  1. Accuracy (turn spot, river on the GPU)\n', SECOND = '\n  1
 /** words: the four checks; unused: why the large calculation did not run on the card; small: does it also run with the short numbers? */
 const answer = ({ card = CARD, mb = 8188, words = ['ok', 'ok', 'ok', 'ok'], cpu = 5.21, gpu = 0.84, unused = null, small = true } = {}) => HEAD + card + ' (' + mb + ' MB)\n' + FIRST + two(words[0]) + many(words[1]) + SECOND + two(words[2]) + many(words[3]) +
   THIRD + '    CPU ' + cpu.toFixed(2) + ' s per iteration, GPU ' + gpu.toFixed(2) + ' s per iteration' + (unused ? ' (GPU not used)\n    The GPU was not used: ' + unused + '\n' : '\n    speed-up ' + (cpu / gpu).toFixed(1) + 'x\n' + (small ? '    GPU with 16-bit storage ' + (gpu * 0.9).toFixed(2) + ' s per iteration (half the memory)\n' : '')) + (words.every((w) => w === 'ok') ? PASS : FAIL)
-const none = (why) => HEAD + 'none\n\n  No usable GPU: ' + why + '\n  The solver will use the CPU engine.\n', unbuilt = '    could not build the spot: out of memory\n', opening = HEAD + CARD + ' (8188 MB)\n'
+const none = (why) => HEAD + 'none\n  No usable GPU: ' + why + '\n  The solver will use the CPU engine.\n', unbuilt = '    could not build the spot: out of memory\n', opening = HEAD + CARD + ' (8188 MB)\n'
 
 /** Every way in which it can end: [what it prints, beside it, exit code, kind, the sentence, what stands in the advice]. */
 const ENDS = {
@@ -39,6 +39,7 @@ const ENDS = {
   'the card was not used with short numbers': [opening + FIRST + two('ok') + many('ok') + SECOND + '    The GPU was not used: clCreateBuffer: error -61\n' + THIRD + '    CPU 5.21 s per iteration, GPU 5.18 s per iteration (GPU not used)\n    The GPU was not used: clCreateBuffer: error -61\n' + FAIL, '  GPU not used: clCreateBuffer: error -61\n'.repeat(2), 1, 'broke', 'The graphics card stopped in the middle of the comparison, and the processor went on alone. So nothing is known about its speed and its results.', /newest driver/],
   'no card': [none('no OpenCL GPU found'), '', 2, 'none', 'No graphics card was found that can be used for calculations, so there is nothing to compare.', /^This is no fault: Solver study calculates with the processor\./],
   'no driver': [none('no OpenCL driver found'), '', 2, 'driver', 'No graphics card can be used, because this PC has no driver for calculations on one. So there is nothing to compare.', /^If your PC has a graphics card, install the newest driver from the maker of the card, restart the PC, then compare again\. Without a card this is no fault/],
+  'no driver, exactly what the real Windows program said here in Wine': [none('no OpenCL platform (GPU driver missing?)'), '', 2, 'driver', 'No graphics card can be used, because this PC has no driver for calculations on one. So there is nothing to compare.', /newest driver/],
   'an old driver': [none('OpenCL driver lacks clCreateKernel'), '', 2, 'driver', 'No graphics card can be used, because this PC has no driver for calculations on one. So there is nothing to compare.', /newest driver/],
   'a card without enough memory of its own': [none(CARD + ' has too little local memory'), '', 2, 'unfit', 'The graphics card was found, but the solver cannot calculate on it. So there is nothing to compare.', /^Install the newest driver .* If that does not help, this is no fault/],
   'a card whose driver cannot translate the program': [none(CARD + ': kernel build failed (-11)'), '', 2, 'unfit', 'The graphics card was found, but the solver cannot calculate on it. So there is nothing to compare.', /newest driver/],
@@ -245,6 +246,12 @@ test('the emergency stop, the end of the program and a crash end it; no program 
   for (const [what, end] of [['quit', (x) => x.send({ op: 'quit' })], ['the launcher is gone', (x) => x.child.stdin.end()], ['a crash', (x) => x.post('/api/platform/test', { key: 'throw-in-timer-9Zx' })]]) {
     const x = await start(); await x.stream(); await compare(x); const began = performance.now(); end(x); const { at } = await x.ended; assert.ok(at - began < 2500, what + ' took ' + (at - began)); await gone(); assert.equal(fs.existsSync(path.join(x.data, 'reports/graphics-comparison.json')), false, what)
   }
+})
+
+test('a page that has given up waiting: its late request does not start a comparison behind the back of the user, and Stop works also then', async () => {
+  const s = await start(); await s.stream(); const send = async (where) => { const socket = require('node:net').connect(s.port, '127.0.0.1'); await new Promise((r) => socket.on('connect', r)); await s.state(); s.child.kill('SIGSTOP'); socket.end('POST ' + where + ' HTTP/1.1\r\nHost: 127.0.0.1:' + s.port + '\r\nAuthorization: Bearer ' + s.token + '\r\nContent-Length: 2\r\n\r\n{}'); await wait(300); s.child.kill('SIGCONT'); await s.state(); await wait(300) }
+  await send('/api/graphics/run'); assert.equal((await s.state()).graphics.status, 'off'); await until('told in the log', () => s.log.includes('given up waiting for an answer: /api/graphics/run\n')); assert.deepEqual(processes(EXE), [])
+  await compare(s); await send('/api/graphics/stop'); assert.equal((await s.state()).graphics.status, 'stopped'); await gone()
 })
 
 test('the dashboard is closed: the comparison ends after five seconds, as everything else', async () => {
