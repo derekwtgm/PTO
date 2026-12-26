@@ -92,7 +92,7 @@ export function createExplorer({ tell, online, goTo }) {
     fill(lists); if (slow()) return { form: true }
     const got = obj(await get('/api/library/chart?' + new URLSearchParams(want), LONG_MS)), given = got.here && Object.keys(opponents.value(free(got.here))).length; return given ? node(got.spot, got.here) : got
   })
-  function take(got) { if (got.form) { draw(); return } if (!got.here) return; const s = obj(got.strategy).shares ? got.strategy : null; shown = { ...got, strategy: s }; cached = {}; other = null; group = null; picked = []; pick = pick || mine !== null ? { h: pick?.h ?? mine, c: null } : null; show(result.node, false); if (!s || (/^worth/.test(view) && !s.values) || (/^range/.test(view) && !obj(s.ranges)[view.slice(6)]) || view === 'other') view = 'do'; if (s) keeper.set(got, str(got.words, 'Strategy'), opponents.words(free(got.here))); draw() }
+  function take(got) { if (got.form) { draw(); return } if (!got.here) return; if (!arr(got.here.players).length) throw new AppError('damaged', 'This place in a hand cannot be shown. Choose another one.'); const s = obj(got.strategy).shares ? got.strategy : null; shown = { ...got, strategy: s }; cached = {}; other = null; group = null; picked = []; pick = pick || mine !== null ? { h: pick?.h ?? mine, c: null } : null; show(result.node, false); if (!s || (/^worth/.test(view) && !s.values) || (/^range/.test(view) && !obj(s.ranges)[view.slice(6)]) || view === 'other') view = 'do'; if (s) keeper.set(got, str(got.words, 'Strategy'), opponents.words(free(got.here))); draw() }
 
   // ---- the form for a chart
 
@@ -240,6 +240,7 @@ export function createExplorer({ tell, online, goTo }) {
     /** { calculation }: a chart or a strategy that was kept. { id, step }: a decision of a hand in the library. { spot }: any place of a hand. */
     open(what) {
       const { calculation, id, step, spot } = obj(what); started = true; view = 'do'
+      if (!before.options.length && !str(calculation)) get('/api/library/chart/options?' + new URLSearchParams({ ...want, facing: 'nothing' })).then((lists) => { if (!before.options.length) fill(obj(lists)) }).catch(() => {})      // a hand was opened before any chart: the form for the charts gets its lists too
       const mark = (got) => { walked(got); const own = arr(obj(got.here).cards); if (own.length === 2) { mine = kindOf(...own); pick = { h: mine, c: null } } draw() }
       if (str(calculation)) ask(() => get('/api/library/calculation?' + new URLSearchParams({ id: calculation })), (got) => { const { ask: from } = got; if (got.what === 'chart' && from) { Object.assign(want, Object.fromEntries(Object.keys(want).filter((k) => from[k] !== undefined).map((k) => [k, from[k]]))); reset(); ask(async () => { fill(obj(await get('/api/library/chart/options?' + new URLSearchParams({ ...want, facing: 'nothing' })))); return got }, (x) => { take(x); draw() }) } else walked(got) })
       else if (str(id)) ask(() => post('/api/library/node', { id, step, version: version() }, LONG_MS), mark); else if (spot) walk(spot, mark)

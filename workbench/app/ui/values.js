@@ -2,6 +2,7 @@
 // and the versions of the solver side by side. Nothing here asks the app for anything. The forms are those of app/service/library/study.js.
 import { BB, DASH, obj, arr, num, str, el, icon, setIcon, put, attr, show, keyed, two, signed, bb, whole, listed, cardLine, choiceName, colourOf } from './kit.js'
 import { times, holding, wouldDo } from './decision.js'
+import { EXPLAINED, Matrix, picture, shaded } from './matrix.js'
 
 export const ORIGIN = { simulator: 'Simulator', you: 'Played by you', import: 'Added from a text', training: 'Training', platform: 'Bot platform' }, GAME = { cash: 'Cash game', tournament: 'Tournament' }
 /** A judgement: [its word, the sign beside it] */
@@ -63,7 +64,7 @@ export function compared(answer, about) {
 export class Judgement {
   constructor() {
     this.mark = icon('good', 'mark'); this.word = el('b'); this.words = el('p'); this.facts = {}
-    const fact = (name) => { const text = el('dd'), node = el('div', {}, el('dt', {}, name), text); this.facts[name] = { node, text }; return node }
+    const fact = (name) => { const text = el('dd'), title = el('dt', {}, name), node = el('div', {}, title, text); this.facts[name] = { node, title, text }; return node }
     this.node = el('div', { class: 'judged' }, el('p', { class: 'judged-word' }, this.mark, this.word), this.words, el('dl', { class: 'figures' }, fact('Lost'), fact('Chance error'), fact('Score')))
   }
   update(decision) {
@@ -71,20 +72,28 @@ export class Judgement {
     setIcon(this.mark, sign); attr(this.mark, 'data-mark', sign); put(this.word, word)
     const said = str(d.words), rest = said.startsWith(word + ': ') ? said.slice(word.length + 2) : said      // the word stands above the sentence already
     put(this.words, rest ? rest[0].toUpperCase() + rest.slice(1) : !known ? 'The solver found no result for this decision.' : d.word === 'best' ? 'The calculation sees nothing that is clearly better.' : SURE[d.sure] || 'How sure this is was not told.')
-    for (const [name, text] of [['Lost', !known || lost === null ? '' : lost < 0.005 ? 'nothing' : two(lost) + unitOf(prize) + (prize && blinds !== null ? ' (' + two(blinds) + BB + ')' : '')], ['Chance error', known && num(d.noise) ? '±' + two(d.noise) + unitOf(prize) : ''], ['Score', known && num(d.score) !== null ? whole(d.score) + ' of 100' : '']]) { put(this.facts[name].text, text); show(this.facts[name].node, !!text) }
+    const free = d.word === 'best' && lost >= 0.005; put(this.facts.Lost.title, free ? 'Difference' : 'Lost')      // what a good decision differs by is chance or taste, and the sums leave it out as well
+    for (const [name, text] of [['Lost', !known || lost === null ? '' : lost < 0.005 ? 'nothing' : two(lost) + unitOf(prize) + (prize && blinds !== null ? ' (' + two(blinds) + BB + ')' : '') + (free ? ', not counted' : '')], ['Chance error', known && num(d.noise) ? '±' + two(d.noise) + unitOf(prize) : ''], ['Score', known && num(d.score) !== null ? whole(d.score) + ' of 100' : '']]) { put(this.facts[name].text, text); show(this.facts[name].node, !!text) }
   }
 }
 
-/** What the others can hold, one line for each player: [{ seat, position, percent, likely: names of hands, cells: how much of each of the 169 kinds of hands is left, 0 to 100 }]. The place behind the words is for a small picture of the cells (matrix.js). */
+/** What the others can hold, one line for each player: [{ seat, position, percent, likely: names of hands, cells: how much of each of the 169 kinds of hands is left, 0 to 100 }]. With cells the line begins with a small picture of them; pressed, the large square stands below it. */
 export class Holding {
-  constructor() { this.list = el('ul', { class: 'holding' }); this.node = el('div', { class: 'can-hold' }, el('h4', {}, 'What the others can hold here, as the solver sees it'), this.list) }
+  constructor() { this.seat = null; this.square = null; this.all = []; this.list = el('ul', { class: 'holding' }); this.node = el('div', { class: 'can-hold' }, el('h4', {}, 'What the others can hold here, as the solver sees it'), this.list) }
   update(list) {
-    const all = arr(list).map(obj).filter((x) => num(x.percent) !== null); show(this.node, all.length > 0)
-    keyed(this.list, all, (x) => x.seat, (x) => { const words = el('span'); return { words, node: el('li', { 'data-seat': x.seat }, words, el('div', { class: 'picture', hidden: true })) } }, (v, x) => {
-      const likely = arr(x.likely).filter((y) => str(y))
-      put(v.words, holding([x], () => str(x.position, 'Seat ' + (x.seat + 1)))[0] + (likely.length ? ', most likely ' + listed(likely) : ''))
+    const all = this.all = arr(list).map(obj).filter((x) => num(x.percent) !== null), drawn = (x) => arr(x.cells).length === 169 && x.cells.every((c) => num(c) !== null); show(this.node, all.length > 0); if (!all.some((x) => x.seat === this.seat && drawn(x))) this.seat = null
+    keyed(this.list, all, (x) => x.seat, (x) => {
+      const plain = el('span'), small = el('span', { class: 'small-square' }), words = el('span'), box = el('div', { class: 'picture', hidden: true }), press = el('button', { type: 'button', class: 'holder', 'aria-expanded': 'false', onclick: () => { this.seat = this.seat === x.seat ? null : x.seat; this.update(this.all) } }, small, words)
+      return { plain, small, words, press, box, node: el('li', { 'data-seat': x.seat }, plain, press, box) }
+    }, (v, x) => {
+      const likely = arr(x.likely).filter((y) => str(y)), who = str(x.position, 'Seat ' + (x.seat + 1)), said = holding([x], () => who)[0] + (likely.length ? ', most likely ' + listed(likely) : ''), has = drawn(x), open = has && this.seat === x.seat, key = String(x.cells)
+      put(v.plain, said); put(v.words, said); show(v.plain, !has); show(v.press, has); show(v.box, open); attr(v.press, 'aria-expanded', String(open)); if (!has) return
+      const parts = x.cells.map((c) => c / 100); if (v.key !== key) { v.key = key; v.small.replaceChildren(picture(parts)) } if (!open) return
+      this.square ||= new Matrix(); this.square.name('What ' + who + ' can hold'); if (this.square.node.parentNode !== v.box) v.box.append(this.square.node); this.square.update(shaded(parts), { idle: 'The higher a field is filled, the more likely the hand is. ' + EXPLAINED })
     })
   }
+  /** Esc closes the large square. */
+  close() { if (this.seat === null || !this.square.node.checkVisibility()) return false; const at = this.seat; this.seat = null; this.update(this.all); this.list.known.get(at).press.focus(); return true }
 }
 
 /** The versions of the solver side by side: a row for every choice, a column for every version, the oldest one first; below them where they agree and where not. */

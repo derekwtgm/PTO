@@ -26,7 +26,7 @@ ui('six parts: each one is made when it is opened for the first time, and only t
   for (const name of ['review', 'explorer', 'ranges', 'training', 'progress']) { await part(d, name); assert.equal(await d.page.locator('.library > *').count(), ++n, name); assert.equal(await d.page.locator('.library > :visible').count(), 1, name); await d.clean(name) }
   await part(d, 'hands'); assert.equal(await d.page.locator('.library > *').count(), n, 'a part is made once'); assert.equal(await d.page.locator('.kept .open').first().isVisible(), true)
   // the part that was open is open again when the page comes back
-  await part(d, 'ranges'); await d.tab('help'); await d.tab('library'); assert.equal(await d.page.locator('input[name=library-view]:checked').inputValue(), 'ranges'); assert.match(await d.text('.library > :visible'), /^Your own ranges/)
+  await part(d, 'ranges'); await d.tab('help'); await d.tab('library'); assert.equal(await d.page.locator('input[name=library-view]:checked').inputValue(), 'ranges'); assert.equal(await d.page.locator('.library > .range-part').isVisible(), true)
 })
 
 ui('what is calculated: its words, how far it is, Cancel; how it ended is told once', { scene: 'library', setup: (f) => { f.library.last = { id: 'job-old', what: 'review', ok: true, text: 'This ended before the window was opened.' } } }, async (d) => {
@@ -94,7 +94,7 @@ ui('a hand in the list: star, cards, position, result, cards on the table, pot, 
 
 ui('search and filters: the service is asked for exactly this, the chips can be taken away, "Clear the filters" clears everything', { scene: 'library' }, async (d) => {
   await open(d); await counts(d, 64); const { library } = d.f, last = () => { const { limit, ...q } = asked(d).at(-1); assert.equal(limit, '50'); return q }, now = async (q) => { const n = library.wanted(new URLSearchParams(q)).length; await counts(d, n); const got = last(); delete got.from; assert.deepEqual(got, { sort: 'newest', ...q }); return n }
-  assert.equal(await d.$('library-clear').isVisible(), false); await d.$('library-text').pressSequentially('look at', { delay: 15 }); const before = asked(d).length; assert.ok(await now({ text: 'look at' }) > 2); assert.ok(asked(d).length <= before + 1, 'typing does not ask for every letter'); await d.says('.library-filter summary', 'Filters (1 chosen)')
+  assert.equal(await d.$('library-clear').isVisible(), false); const before = asked(d).length; await d.$('library-text').pressSequentially('look at', { delay: 15 }); assert.ok(await now({ text: 'look at' }) > 2); assert.ok(asked(d).length - before < 5, 'typing does not ask for every letter'); await d.says('.library-filter summary', 'Filters (1 chosen)')
   await d.page.click('#library-clear'); await counts(d, 64); assert.equal(await d.$('library-text').inputValue(), ''); assert.equal(await d.page.evaluate(() => document.activeElement.id), 'library-text')
   // marks with their numbers, several at once
   const marks = await d.page.locator('#library-mark optgroup').evaluateAll((l) => l.map((g) => [g.label, [...g.children].map((o) => o.textContent)])); assert.deepEqual(marks.map(([g]) => g).sort(), ['End of the hand', 'Kind of pot', 'Last street', 'Position'])

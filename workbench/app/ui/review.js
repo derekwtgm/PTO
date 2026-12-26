@@ -3,6 +3,7 @@
 import { BB, DASH, STREET, obj, arr, num, str, el, icon, setIcon, put, attr, show, able, keyed, segment, walkable, whole, two, bb, gain, plural, moment, listed, said, saidYou, comma, AppError, get, post, press, asking } from './kit.js'
 import { stakes } from './table.js'
 import { createPlayer, without } from './player.js'
+import { createOpponents } from './ranges.js'
 import { ORIGIN, GAME, JUDGED, counted, lay, aboutOf, toDo, compared, Values, Judgement, Holding, Result } from './values.js'
 
 const VIEWS = { review: 'Review', story: 'Story', notes: 'Notes', calculations: 'Calculations' }, STREETS = Object.keys(STREET), NEWEST = '5.41'
@@ -16,7 +17,7 @@ export const nameOf = (hand) => { const h = obj(hand); return str(h.title) || (n
 export function createReview({ tell, online, go, part }) {
   let id = null, data = null, drawn = '', wanted = null, view = 'review', visible = false, library = {}, had = null, due = false, busy = false, asked = 0, last = 0, pause = 0      // id: the hand that was asked for; data: the one on the table
   const player = createPlayer({ id: 'study', other: (way) => { const to = part('hands')?.beside(obj(data?.hand).id)[way]; if (to) open(to) }, stepped: (frame) => decisions.at(arr(frame.actions).length - 1), silent })
-  const decisions = createDecisions({ tell, online, toStep }), notes = createNotes({ tell, online, renew, gone: () => { leave(); go('hands') } }), kept = createKept({ tell, online, open, explore: (what) => go('explorer', what) })
+  const decisions = createDecisions({ tell, online, toStep, go }), notes = createNotes({ tell, online, renew, gone: () => { leave(); go('hands') } }), kept = createKept({ tell, online, open, explore: (what) => go('explorer', what) })
   const views = { review: decisions.node, story: el('div', { class: 'study-view' }, player.decision, player.story), notes: notes.node, calculations: kept.node }, tabs = segment('study-view', Object.entries(VIEWS), view, 'What to show beside the table')
   const star = el('button', { type: 'button', class: 'star', id: 'study-star', onclick: () => press(star, async () => { const { id: of } = data.hand, yes = data.hand.star !== true; await post('/api/library/hand/change', { id: of, star: yes }); if (data?.hand.id === of) data.hand.star = yes; renew(of); draw() }, tell) }, icon('star'))
   const problem = el('p', { class: 'problem', role: 'alert', hidden: true }), words = el('p'), choose = button('Choose a hand', () => go('hands'), { id: 'study-choose' }), none = el('section', { class: 'study-none' }, el('h2', {}, 'No hand is open'), words, choose)
@@ -79,15 +80,15 @@ export function createReview({ tell, online, go, part }) {
 
 // ---- every decision of the hand, street by street
 
-/** toStep(step): puts the table right after this decision. */
-function createDecisions({ tell, online, toStep }) {
+/** toStep(step): puts the table right after this decision. go(part, what): leads to another part of the library. */
+function createDecisions({ tell, online, toStep, go }) {
   let data = null, whose = '', now = -1, job = null, closed = null, rows = []      // whose: 'all' or a seat; now: the last step that has happened on the table; closed: the step whose decision was closed by hand
   const who = el('select', { id: 'review-seat', onchange: () => { whose = who.value; draw() } }), version = el('select', { id: 'review-version' }, ['5.41', '5.40'].map((v) => el('option', { value: v }, v)))
-  const start = button('Review this hand', () => press(start, async () => { job = str(obj(await post('/api/library/review', { ids: [data.hand.id], seat: whose === 'all' ? 'all' : Number(whose) === data.hand.hero ? 'hero' : Number(whose), version: version.value })).job) || null; enable() }, tell), { id: 'review-start', class: 'btn go', 'data-busy': 'Starting' })
+  const start = button('Review this hand', () => press(start, async () => { job = str(obj(await post('/api/library/review', { ids: [data.hand.id], seat: whose === 'all' ? 'all' : Number(whose) === data.hand.hero ? 'hero' : Number(whose), version: version.value, ...(given() ? { against: given() } : {}) })).job) || null; enable() }, tell), { id: 'review-start', class: 'btn go', 'data-busy': 'Starting' })
   const worst = button('Show the largest mistake', () => toStep(data.review.worst.step), { id: 'review-worst' }), figures = {}, fact = (name) => { const text = el('dd'), node = el('div', {}, el('dt', {}, name), text); figures[name] = text; return node }
   const sum = el('dl', { class: 'figures' }, fact('Score'), fact('Lost'), fact('Decisions')), about = el('p', { class: 'hint' }), first = el('div', { class: 'first-review' }, el('h3', {}, 'This hand was not reviewed yet'), el('p', {}, 'The solver looks at every decision once more, with more time than at a table, and compares what was done with the other choices.'))
   const list = el('div', { class: 'deeds', role: 'group', 'aria-label': 'The decisions of the hand' }), walk = walkable(list, '.deed', '', (b) => b.hasAttribute('aria-current')), nobody = el('p', { class: 'empty', hidden: true }, 'No cards of the players are known in this hand, so the solver cannot judge a decision.'), estimates = el('p', { class: 'hint' }, 'All values are estimates. They depend on what the solver assumes about the cards of the others.')
-  const options = el('div', { class: 'review-options' }, field('Whose decisions', who), field('Solver', version), el('div', { class: 'row' }, start, worst)), node = el('div', { class: 'study-view' }, first, sum, about, options, nobody, list, estimates)
+  const options = el('div', { class: 'review-options' }, field('Whose decisions', who), field('Solver', version), el('div', { class: 'row' }, start, worst)), others = createOthers(), node = el('div', { class: 'study-view' }, first, sum, about, options, others.node, nobody, list, estimates), given = () => { const x = others.rivals.value(); return x.ranges || x.styles }
 
   const players = () => arr(data.hand.players).map(obj), known = () => players().filter((p) => arr(p.cards).length === 2), judged = () => { const r = data.review; return new Map(arr(obj(r).decisions).map(obj).map((d) => [d.step, d])) }
   const entries = () => [...list.known?.values() ?? []].flatMap((s) => [...s.rows.known?.values() ?? []])
@@ -99,7 +100,7 @@ function createDecisions({ tell, online, toStep }) {
     const { hand } = data, seats = known(), review = data.review && obj(data.review), seen = judged(), size = num(hand.bb) ?? 100
     keyed(who, [...seats.map((p) => [String(p.seat), str(p.position, 'Seat ' + (p.seat + 1)) + (p.seat === hand.hero ? ' (you)' : '')]), ...(seats.length > 1 ? [['all', 'Everybody whose cards are known']] : [])], ([v]) => v, ([v]) => ({ node: el('option', { value: v }) }), (v, [, words]) => put(v.node, words)); if (who.value !== whose) who.value = whose
     rows = data.decisions.filter((d) => (whose === 'all' ? seats.some((p) => p.seat === d.seat) : d.seat === Number(whose)) && STREETS.includes(d.street)).sort((a, b) => a.step - b.step)
-    show(first, !review && seats.length > 0); show(sum, !!review); show(about, !!review); show(nobody, !seats.length); show(options, seats.length > 0); show(estimates, !!review && rows.length > 0); put(start.lastChild, review ? 'Review again' : 'Review this hand'); start.classList.toggle('go', !review)
+    show(first, !review && seats.length > 0); show(sum, !!review); show(about, !!review); show(nobody, !seats.length); show(options, seats.length > 0); show(others.node, seats.length > 0); others.rivals.set(players().filter((p) => String(p.seat) !== whose)); show(estimates, !!review && rows.length > 0); put(start.lastChild, review ? 'Review again' : 'Review this hand'); start.classList.toggle('go', !review)
     if (review) {
       const list = arr(review.decisions).map(obj), prize = review.unit === 'prize', words = Object.entries(JUDGED).map(([w, [name]]) => [list.filter((d) => d.word === w).length, name.toLowerCase()]).filter(([n]) => n).map(([n, w]) => n + ' ' + w + (/mistake/.test(w) && n > 1 ? 's' : ''))
       put(figures.Score, num(review.score) === null ? DASH : whole(review.score) + ' of 100'); put(figures.Lost, num(review.loss) === null ? DASH : review.loss < 0.005 ? 'nothing' : two(review.loss) + BB); put(figures.Decisions, listed(words) || DASH)
@@ -115,7 +116,7 @@ function createDecisions({ tell, online, toStep }) {
   }
 
   function create() {
-    const mark = icon('off', 'mark'), did = el('span', { class: 'did' }), says = el('span', { class: 'deed-word' }), points = el('span', { class: 'points' }), more = createMore({ tell, online, hand: () => data.hand, name: () => nameOf(data.hand) + ': ' + did.textContent })
+    const mark = icon('off', 'mark'), did = el('span', { class: 'did' }), says = el('span', { class: 'deed-word' }), points = el('span', { class: 'points' }), more = createMore({ tell, online, go, hand: () => data.hand, name: () => nameOf(data.hand) + ': ' + did.textContent })
     const row = { mark, did, says, points, more, deed: el('button', { type: 'button', class: 'deed', onclick: () => { closed = row.d.step === current() && closed !== row.d.step ? row.d.step : null; toStep(row.d.step); draw() } }, mark, did, says, points) }
     return Object.assign(row, { node: el('li', {}, row.deed, more.node) })
   }
@@ -132,7 +133,7 @@ function createDecisions({ tell, online, toStep }) {
     node, enable,
     set(next, fresh) {
       const { hand, review } = next, before = data?.review; data = next; const seats = known(), has = (s) => seats.some((p) => p.seat === s)
-      if (fresh) { now = -1; job = null; closed = null }
+      if (fresh) { now = -1; job = null; closed = null; others.rivals.clear() }
       if (fresh || !has(Number(whose)) && whose !== 'all' || (review && review.at !== obj(before).at)) whose = review && (review.seat === 'all' || has(review.seat)) ? String(review.seat) : has(hand.hero) ? String(hand.hero) : seats.length > 1 ? 'all' : seats.length ? String(seats[0].seat) : ''
       draw()
     },
@@ -142,25 +143,32 @@ function createDecisions({ tell, online, toStep }) {
       if (had && row && !row.node.contains(document.activeElement)) row.deed.focus({ preventScroll: true })
       if (row && home?.checkVisibility() && home.scrollHeight > home.clientHeight + 1) { const box = home.getBoundingClientRect(), r = row.node.getBoundingClientRect(); if (r.top < box.top + 40 || r.top > box.bottom - 200) home.scrollTop += r.top - box.top - 40 }      // only the panel scrolls, so the table stays where it is
     },
-    follow(library) { const { last } = library; if (job && obj(library.job).id !== job && (obj(last).id === job || !library.job)) { job = null; enable() } for (const row of entries()) row.more.follow(library) },
+    follow(library) { others.follow(library); const { last } = library; if (job && obj(library.job).id !== job && (obj(last).id === job || !library.job)) { job = null; enable() } for (const row of entries()) row.more.follow(library) },
     close: () => entries().some((row) => row.more.close()),
   }
 }
 
+/** The hands or the way of playing that the user gives the others, behind a line that opens it. The lists of ranges are asked for as soon as it is open. */
+function createOthers() {
+  let had = null, rev = null; const rivals = createOpponents({}), node = el('details', { class: 'as-table', ontoggle: () => load() }, el('summary', {}, 'Give the others hands or a way of playing'), rivals.node), load = () => { if (node.open && rev !== null && rev !== had) { had = rev; rivals.refresh(rev) } }
+  return { node, rivals, follow(library) { rev = num(library.rev); if (node.checkVisibility()) load() } }
+}
+
 /** What stands below a decision when it is open: the judgement, the values, what the others can hold, the versions side by side, and another choice. */
-function createMore({ tell, online, hand, name }) {
+function createMore({ tell, online, go, hand, name }) {
   let d = null, judged = null, about = null, made = null, job = null, looked = null, fetching = false      // made: the elements, made when the decision is opened for the first time
   const node = el('div', { class: 'deed-more', hidden: true })
 
   function make() {
     const judgement = new Judgement(), values = new Values(), others = new Holding(), compare = button('Compare the solvers', () => press(compare, async () => { job = str(obj(await post('/api/library/compare', { id: hand().id, step: d.step })).job) || null; looked = null; draw() }, tell), { 'data-busy': 'Starting' })
     const wait = el('p', { class: 'hint', role: 'status' }), side = new Result(), sideKeep = createKeeper({ tell, online }), sideBox = el('div', { class: 'outcome-box', hidden: true }, el('h4', {}, 'The versions of the solver side by side'), side.node, sideKeep.node)
-    const act = el('select', { onchange: () => draw() }), size = el('input', { type: 'text', inputmode: 'decimal', autocomplete: 'off', maxlength: '9' }), sizeName = el('span'), sizeField = el('label', { class: 'one' }, sizeName, size), hint = el('p', { class: 'hint' }), wrong = el('p', { class: 'problem', role: 'alert', hidden: true }), other = new Result(), otherKeep = createKeeper({ tell, online }), otherBox = el('div', { class: 'outcome-box', hidden: true }, other.node, otherKeep.node)
-    const calculate = button('Calculate', () => press(calculate, () => ask(), say), { 'data-busy': 'Calculating' }), form = el('div', { class: 'what-if', hidden: true }, el('form', { class: 'review-options', onsubmit: (e) => { e.preventDefault(); if (!calculate.disabled) calculate.click() } }, field('Another choice', act), sizeField, calculate), hint, wrong, otherBox)
+    const act = el('select', { onchange: () => draw() }), size = el('input', { type: 'text', inputmode: 'decimal', autocomplete: 'off', maxlength: '9' }), sizeName = el('span'), sizeField = el('label', { class: 'one' }, sizeName, size), hint = el('p', { class: 'hint' }), wrong = el('p', { class: 'problem', role: 'alert', hidden: true }), other = new Result(), otherKeep = createKeeper({ tell, online }), otherSays = el('p', { class: 'hint' }), otherBox = el('div', { class: 'outcome-box', hidden: true }, otherSays, other.node, otherKeep.node), others2 = createOthers()
+    const calculate = button('Calculate', () => press(calculate, () => ask(), say), { 'data-busy': 'Calculating' }), form = el('div', { class: 'what-if', hidden: true }, el('form', { class: 'review-options', onsubmit: (e) => { e.preventDefault(); if (!calculate.disabled) calculate.click() } }, field('Another choice', act), sizeField, calculate), hint, others2.node, wrong, otherBox)
     const what = button('What if …', () => { show(form, form.hidden); attr(what, 'aria-expanded', String(!form.hidden)); if (!form.hidden) act.focus() }, { 'aria-expanded': 'false' }); comma(size); size.addEventListener('input', () => say(''))
     const say = (words) => { put(wrong, words); show(wrong, !!words); attr(size, 'aria-invalid', words ? 'true' : null) }
-    const notes = el('p', { class: 'hint' }); node.append(judgement.node, values.node, others.node, notes, el('div', { class: 'row' }, compare, what), wait, sideBox, form)
-    made = { judgement, values, others, notes, compare, wait, side, sideKeep, sideBox, act, size, sizeName, sizeField, hint, other, otherKeep, otherBox, calculate, form, what, say }
+    const here = () => ({ id: hand().id, step: d.step }), explore = button('What to do with every hand here', () => go('explorer', here())), practise = button('Practise this', () => go('training', { from: here() }))
+    const notes = el('p', { class: 'hint' }); node.append(judgement.node, values.node, others.node, notes, el('div', { class: 'row' }, compare, what, explore, practise), wait, sideBox, form)
+    made = { explore, practise, others2, otherSays, judgement, values, others, notes, compare, wait, side, sideKeep, sideBox, act, size, sizeName, sizeField, hint, other, otherKeep, otherBox, calculate, form, what, say }
     const { legal, currentBet, pot, toCall } = d, chips = about.size, least = num(obj(legal).minRaiseTo) ?? 0, most = num(obj(legal).maxRaiseTo) ?? 0, like = Math.round((num(currentBet) ?? 0) + (num(pot) ?? 0) + (num(toCall) ?? 0)), start = Math.max(least, Math.min(most, like === d.amount ? Math.round(like * 0.6) : like))      // at first a bet as large as the pot
     act.append(...[...(obj(legal).canCheck ? [['check', 'Check']] : [['fold', 'Fold'], ['call', 'Call ' + bb(obj(legal).callAmount, chips) + BB]]), ...(obj(legal).canRaise ? [['raise', about.bet ? 'Bet' : 'Raise'], ...(least < most ? [['all-in', 'All-in, ' + bb(most, chips) + BB]] : [])] : [])].map(([v, w]) => el('option', { value: v }, w)))
     if (obj(legal).canRaise) { act.value = 'raise'; size.value = plain(start / chips) }
@@ -177,9 +185,9 @@ function createMore({ tell, online, hand, name }) {
   async function ask() {
     const idea = chosen(); if (typeof idea === 'string') { made.say(idea); made.size.focus(); return }
     // what was played is valued too, so that both can be compared. 1 stands for a call
-    const step = d.step, id = hand().id, { played } = about, also = [idea, played].flatMap((a) => (a.type === 'raise' ? [a.amount] : a.type === 'call' ? [1] : [])), got = obj(await post('/api/library/answer', { id, step, version: NEWEST, effort: 3, also: [...new Set(also)] }))
+    const step = d.step, id = hand().id, { played } = about, also = [idea, played].flatMap((a) => (a.type === 'raise' ? [a.amount] : a.type === 'call' ? [1] : [])), { rivals } = made.others2, given = rivals.value(), as = rivals.words(), got = obj(await post('/api/library/answer', { id, step, version: NEWEST, effort: 3, also: [...new Set(also)], ...(as ? { spot: given } : {}) }))
     if (hand().id !== id || d.step !== step) return
-    const on = { ...about, idea }; made.other.update(got, on); made.otherKeep.set(got, 'What if: ' + name(), 'Asked for: ' + toDo(idea, on).slice(3) + '. ' + compared(arr(got.answers)[0], on)); show(made.otherBox, true)
+    const on = { ...about, idea }; made.other.update(got, on); put(made.otherSays, as && 'Calculated with these others: ' + as + '.'); show(made.otherSays, !!as); made.otherKeep.set(got, 'What if: ' + name(), 'Asked for: ' + toDo(idea, on).slice(3) + '. ' + (as && 'The others: ' + as + '. ') + compared(arr(got.answers)[0], on)); show(made.otherBox, true)
   }
   /** The comparison is asked for when it can be ready: when the state no longer shows it as running and something has changed since the last question. */
   async function fetchIt(key) {
@@ -193,20 +201,20 @@ function createMore({ tell, online, hand, name }) {
     if (!made) return; const { act } = made, raise = act.value === 'raise', [least, most] = range()
     put(made.wait, job ? 'The versions are compared now. How far this is stands at the top.' : ''); show(made.wait, !!job); show(made.sizeField, raise); show(made.hint, raise); put(made.sizeName, about.bet ? 'Bet, in BB' : 'Raise to, in BB'); put(made.hint, 'Possible is ' + plain(least / about.size) + ' to ' + plain(most / about.size) + BB + '.'); enable()
   }
-  function enable() { if (!made) return; able(made.compare, online() && !job); able(made.calculate, online()); made.sideKeep.enable(); made.otherKeep.enable() }
+  function enable() { if (!made) return; able(made.compare, online() && !job); able(made.calculate, online()); able(made.explore, online()); able(made.practise, online()); made.sideKeep.enable(); made.otherKeep.enable() }
 
   return {
     node, enable,
     update(decision, j, size, open) {
       d = decision; judged = j; about = aboutOf(d, size, { played: { type: d.type, amount: d.type === 'raise' ? d.amount : 0 } }); const own = arr(obj(j).choices).map(obj).find((c) => c.chosen === true && c.type === d.type); if (own) about.played = { type: own.type, amount: own.amount }; show(node, open); if (!open && !made) return
-      if (!made) make()
+      if (!made) make(); const { actions, players } = hand(), gone = arr(actions).slice(0, d.step).filter((a) => obj(a).type === 'fold').map((a) => a.seat); made.others2.rivals.set(arr(players).map(obj).filter((p) => p.seat !== d.seat && !gone.includes(p.seat)))
       const has = !!judged; show(made.judgement.node, has); show(made.values.node, has && arr(judged.choices).length > 0); show(made.others.node, has)
       if (has) { made.judgement.update(judged); made.values.update({ choices: judged.choices, evUnit: judged.evUnit }, about); made.others.update(judged.assumed) }
       const notes = has ? arr(judged.notes).filter((x) => str(x)).join(' ') : ''; put(made.notes, notes); show(made.notes, !!notes)
       draw()
     },
-    follow(library) { if (!job || fetching || obj(library.job).id === job || !online()) return; const key = obj(library.job).id + '|' + obj(library.last).id; if (key !== looked) fetchIt(key) },
-    close() { if (!made || node.hidden || made.form.hidden) return false; const had = made.form.contains(document.activeElement); show(made.form, false); attr(made.what, 'aria-expanded', 'false'); if (had) made.what.focus(); return true },
+    follow(library) { made?.others2.follow(library); if (!job || fetching || obj(library.job).id === job || !online()) return; const key = obj(library.job).id + '|' + obj(library.last).id; if (key !== looked) fetchIt(key) },
+    close() { if (!made || node.hidden) return false; if (made.others.close()) return true; if (made.form.hidden) return false; const had = made.form.contains(document.activeElement); show(made.form, false); attr(made.what, 'aria-expanded', 'false'); if (had) made.what.focus(); return true },
   }
 }
 
