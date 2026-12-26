@@ -23,7 +23,7 @@ const plain = (x) => x !== null && typeof x === 'object' && !Array.isArray(x)
 /** What stands for a seat in "ranges", "styles" or "against", with the number of the seat; empty entries are left out. */
 const bySeat = (x) => Object.entries(x || {}).filter(([, y]) => y !== null && y !== undefined && y !== '').map(([seat, y]) => [Number(seat), y])
 
-const nameOf = (card) => RANKS[card >> 2] + SUITS[card & 3]
+const nameOf = (card) => RANKS[card >> 2] + SUITS[card & 3], drawn = (cards) => cards.map((c) => RANKS[c >> 2].replace('T', '10') + '♣♦♥♠'[c & 3]).join(' ')      // for the app, and for people
 /** Cards as text ("AhKd", also "Ah, Kd" or "10h") or as numbers 0 to 51. */
 function cardsIn(x, what) {
   if (x === null || x === undefined || x === '') return []
@@ -144,7 +144,7 @@ function play(situation) {
   if (cards.some((c) => board.includes(c))) no('The same card is there twice.')
   const cap = l && l.canRaise ? Math.min(l.maxRaiseTo, Math.max(l.fullMinRaiseTo, ...able.map((i) => L.p[i].stack + L.p[i].bet))) : 0
   const left = live.length === 2 && l ? ' against ' + positions[live.find((i) => i !== actor)] : l ? ', ' + live.length + ' players in the hand' : ''
-  const words = l ? { preflop: 'Before the flop', flop: 'Flop', turn: 'Turn', river: 'River' }[street] + ': ' + positions[actor] + ' has to act' + left + ', pot ' + inBlinds(L.pot, bb) + (l.canCheck ? ', nothing to call' : ', ' + inBlinds(l.callAmount, bb) + ' to call')
+  const words = l ? { preflop: 'Before the flop', flop: 'Flop', turn: 'Turn', river: 'River' }[street] + (board.length ? ' ' + drawn(board) : '') + ': ' + positions[actor] + ' has to act' + left + ', pot ' + inBlinds(L.pot, bb) + (l.canCheck ? ', nothing to call' : ', ' + inBlinds(l.callAmount, bb) + ' to call')
     : missing ? 'The ' + STREETS[L.street + 1] + ' is missing: choose ' + (missing === 3 ? 'three cards' : 'one card') + '.' : 'The hand is over.'
   const weights = Object.fromEntries(Object.entries(s.ranges).map(([seat, text]) => [seat, weightsOf(text, positions[seat])]))
   return { situation: s, ledger: L, status: l ? 'betting' : missing ? 'awaiting-board' : 'over', missing, actor, street, board, legal, pot: L.pot, toCall: l ? l.callAmount : 0, bb, positions, position: positions[actor] ?? null, live, cap, history, words,

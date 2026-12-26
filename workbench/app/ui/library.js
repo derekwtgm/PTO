@@ -31,7 +31,7 @@ export function createLibrary({ tell, online, goTo }) {
     for (const [name, part] of Object.entries(parts)) { show(part.node, name === to); part.show?.(open && there && name === to) }
     if (open && there) parts[to].update?.(state)
   }
-  function go(name, what) { turn(name); parts[name]?.open?.(what) }
+  function go(name, what) { turn(name); bar.scrollIntoView({ block: 'start' }); parts[name]?.open?.(what) }      // where the page scrolls it still is where the part before was read
   return {
     go,
     show(yes) { open = yes; turn(at) },
@@ -95,12 +95,12 @@ export const since = (days, now = new Date()) => new Date(now.getFullYear(), now
 function createHands({ tell, online, goTo, go }) {
   const blank = () => ({ text: '', marks: [], tags: [], kind: '', origin: '', days: '', loss: '', star: false })
   let want = blank(), sort = 'newest', page = 0, hands = [], total = 0, about = {}, chosen = new Set()
-  const asked = newest(); let visible = false, had = null, due = true, busy = false, last = 0, pause = 0, typing = null, stored = null, adding = false      // stored: how many hands the library has, from the state
+  const asked = newest(); let visible = false, had = null, due = true, busy = false, last = 0, pause = 0, typing = null, stored = null, adding = false, doomed = []      // stored: how many hands the library has, from the state; doomed: the hands that the question about deleting speaks of
 
   // ---- the filters
 
   const pick = (id, label, items, chose) => { const box = el('select', { id, onchange: () => chose(box.value) }); options(box, items); return { box, node: el('label', { class: 'one' }, el('span', {}, label), box) } }
-  const search = el('input', { type: 'search', id: 'library-text', autocomplete: 'off', spellcheck: 'false', maxlength: '200', placeholder: 'Title, note, result', oninput: () => { clearTimeout(typing); typing = setTimeout(() => { want.text = search.value; anew() }, 250) } })
+  const search = el('input', { type: 'search', id: 'library-text', autocomplete: 'off', spellcheck: 'false', maxlength: '200', placeholder: 'Title, note, result', oninput: () => { want.text = search.value; clearTimeout(typing); typing = setTimeout(anew, 250) } })      // what stands here counts at once, only the list waits for the next letter
   const more = (what) => (value) => { if (value && !want[what].includes(value)) want[what].push(value); anew() }
   const mark = pick('library-mark', 'Mark', [], more('marks')), tag = pick('library-tag', 'Your tag', [], more('tags')), kind = pick('library-kind', 'Game', [], (v) => { want.kind = v; anew() }), origin = pick('library-origin', 'From', [], (v) => { want.origin = v; anew() })
   const days = pick('library-days', 'Played', PERIODS, (v) => { want.days = v; anew() }), loss = pick('library-loss', 'Largest mistake', MISTAKES, (v) => { want.loss = v; anew() }), order = pick('library-sort', 'Order', SORTS, (v) => { sort = v; anew() })
@@ -116,7 +116,7 @@ function createHands({ tell, online, goTo, go }) {
   const all = el('input', { type: 'checkbox', id: 'library-all', onchange: () => { chosen = new Set(all.checked ? hands.map((h) => h.id) : []); drawChosen() } }), many = el('span', { role: 'status' })
   const enable = () => { const yes = online(); able(review, yes); drop.able(yes); for (const b of files.querySelectorAll('button')) able(b, yes); for (const v of list.known?.values() ?? []) able(v.star, yes) }      // without a connection nothing can be changed
   const review = button('library-review', 'Review', () => press(review, judge, tell), { 'data-busy': 'Starting' })
-  const drop = asking('Delete', () => 'Delete ' + plural(chosen.size, 'hand') + '? This cannot be undone.', (b) => press(b, async () => { await post('/api/library/hand/delete', { ids: [...chosen] }); chosen.clear(); await load(); (list.querySelector('.open:not([tabindex])') || add).focus() }, tell))
+  const drop = asking('Delete', () => { doomed = [...chosen]; return 'Delete ' + plural(doomed.length, 'hand') + '? This cannot be undone.' }, (b) => press(b, async () => { await post('/api/library/hand/delete', { ids: doomed }); chosen.clear(); await load(); (list.querySelector('.open:not([tabindex])') || add).focus() }, tell))
   const file = (form, words) => { const b = button('library-save-' + form, words, () => press(b, async () => { const name = await save('/api/library/export?' + asFile(form), 'EightMax-hands.' + (form === 'text' ? 'txt' : form), SAVE_MS); put(saved, name + ' was saved in your Downloads folder.') }, tell), { 'data-busy': 'Saving' }); return b }
   const files = el('div', { class: 'row' }, el('span', { class: 'label' }, 'Save as a file'), file('text', 'Text'), file('csv', 'Excel (CSV)'), file('json', 'Everything (JSON)')), saved = el('p', { class: 'fine', role: 'status' })
   const acts = el('div', { class: 'row' }, review, drop.node), tools = el('div', { class: 'library-tools' }, el('label', { class: 'tick' }, all, many), acts, files, saved)
@@ -146,7 +146,7 @@ function createHands({ tell, online, goTo, go }) {
     for (const [seat, list] of [['hero', picked.filter(mine)], ['all', picked.filter((h) => !mine(h))]]) if (list.length) await post('/api/library/review', { ids: list.map((h) => h.id), seat })
   }
   /** Other hands are wanted: from the first page on, and nothing is chosen any more, so that nothing is deleted that nobody sees. */
-  function anew() { page = 0; chosen.clear(); scroll.scrollTop = 0; put(saved, ''); drawFilters(); load() }
+  function anew() { clearTimeout(typing); page = 0; chosen.clear(); scroll.scrollTop = 0; put(saved, ''); drawFilters(); load() }
   function leaf(by) { page = Math.max(0, page + by); chosen.clear(); scroll.scrollTop = 0; load() }
   function turn(yes) { adding = yes; draw(); if (yes) adder.begin(); else { (listing.hidden ? begin : add).focus(); if (due && online()) load() } }
 
@@ -169,9 +169,9 @@ function createHands({ tell, online, goTo, go }) {
     options(mark.box, [['', !marks.length ? 'No marks yet' : want.marks.length ? 'One more mark' : 'Any mark'], ...groups.map((g) => (g ? { group: g, items: offer(marks.filter((m) => m.group === g), want.marks) } : null)).filter((g) => g && g.items.length), ...offer(marks.filter((m) => !m.group), want.marks)])
     options(tag.box, [['', !tags.length ? 'No tags yet' : want.tags.length ? 'One more tag' : 'Any tag'], ...offer(tags, want.tags)]); able(mark.box, marks.length > 0); able(tag.box, tags.length > 0)
     options(kind.box, [['', 'Every game'], ...Object.entries(GAME).map(([v, w]) => [v, withNumber(w, obj(counts.kind)[v])])]); options(origin.box, [['', 'Everywhere'], ...Object.entries(ORIGIN).map(([v, w]) => [v, withNumber(w, obj(counts.origin)[v])])])
-    keyed(chips, [...want.marks.map((id) => ['marks', id, marks]), ...want.tags.map((id) => ['tags', id, tags])], ([what, id]) => what + id, ([what, id]) => { const words = el('span'); return { words, node: el('li', {}, el('button', { type: 'button', class: 'chip', onclick: () => { want[what] = want[what].filter((x) => x !== id); anew(); search.focus() } }, words, icon('close'))) } }, (v, [what, id, all]) => { const name = str(obj(all.find((m) => m.id === id)).name, id); put(v.words, name); attr(v.node.firstChild, 'aria-label', 'Take away the ' + (what === 'marks' ? 'mark ' : 'tag ') + name) })
+    keyed(chips, [...want.marks.map((id) => ['marks', id, marks]), ...want.tags.map((id) => ['tags', id, tags])], ([what, id]) => what + id, ([what, id]) => { const words = el('span'); return { words, node: el('li', {}, el('button', { type: 'button', class: 'chip', onclick: () => { want[what] = want[what].filter((x) => x !== id); anew(); search.focus() } }, words, icon('close'))) } }, (v, [what, id, all]) => { const name = str(obj(all.find((m) => m.id === id)).name, v.words.textContent || id); put(v.words, name); attr(v.node.firstChild, 'aria-label', 'Take away the ' + (what === 'marks' ? 'mark ' : 'tag ') + name) })
     for (const [box, value] of [[mark.box, ''], [tag.box, ''], [kind.box, want.kind], [origin.box, want.origin], [days.box, want.days], [loss.box, want.loss], [order.box, sort]]) if (box.value !== value) box.value = value
-    if (search.value !== want.text && document.activeElement !== search) search.value = want.text
+    if (search.value !== want.text) search.value = want.text
     if (star.checked !== want.star) star.checked = want.star
     show(chips, want.marks.length + want.tags.length > 0); show(clear, filtered() > 0); put(heading, filtered() ? 'Filters (' + filtered() + ' chosen)' : 'Filters')
   }
@@ -192,6 +192,7 @@ function createHands({ tell, online, goTo, go }) {
     setIcon(v.star.firstChild, h.star === true ? 'starred' : 'star'); attr(v.star, 'aria-pressed', String(h.star === true)); attr(v.star, 'aria-label', 'Star: ' + name); attr(v.box, 'aria-label', 'Choose: ' + name)
   }
   function drawChosen() {
+    if (String([...chosen]) !== String(doomed)) dismiss(acts)      // the question speaks of other hands
     for (const v of list.known?.values() ?? []) { const yes = chosen.has(v.h.id); if (v.box.checked !== yes) v.box.checked = yes; attr(v.node, 'data-chosen', yes) }
     const some = chosen.size > 0, every = some && chosen.size === hands.length; if (all.checked !== every) all.checked = every; if (all.indeterminate !== (some && !every)) all.indeterminate = some && !every
     put(many, some ? plural(chosen.size, 'hand') + ' chosen' : 'Choose all on this page'); show(acts, some); enable()

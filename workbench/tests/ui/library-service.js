@@ -2,7 +2,7 @@
 // The study library of the stand-in for the app (fixture.js): the addresses of docs/design-6.14.md 3.4. The hands were played by the stand-in
 // itself, so every one of them could have happened; what the solver says about them is invented. A calculation goes on only when a test says so:
 // work(0.5) moves it on, finish() ends it, fail(text) breaks it. slow: a calculation that is cancelled takes its time to end. With pace (milliseconds) it goes on by itself, for a look by hand.
-const { UserError } = require('../../app/service/errors.js'), { PAIRS: COMBOS, play, strategyOf, chartSpot, chartOptions } = require('./library-spots.js'), { Training } = require('./library-training.js')
+const { UserError } = require('../../app/service/errors.js'), { PAIRS: COMBOS, drawn, play, strategyOf, chartSpot, chartOptions } = require('./library-spots.js'), { Training } = require('./library-training.js')
 const { untold, STYLES, LATE } = require('../../app/service/library/spot.js'), { RAISES } = require('../../app/service/library/text.js'), { filledIn } = require('../../app/service/library/hands.js')      // what the app says about a hand from a text
 
 const STREETS = ['preflop', 'flop', 'turn', 'river'], VERSIONS = ['5.41', '5.40', '5.39'], BUILD = { '5.41': 'b41c0de5a1e77001', '5.40': '4c1d0e7fa2b98356', '5.39': '9e1dfa7fa1cbd35c' }
@@ -32,7 +32,7 @@ function readRange(text) {
 }
 function writeRange(weights) {
   const out = [], single = [], add = (what, w) => { if (w) out.push(what + (w === 1 ? '' : ':' + w)) }, of = KINDS.map((list) => { if (list.every((c) => weights[c] === weights[list[0]])) return weights[list[0]]; for (const c of list) if (weights[c]) single.push([PAIRS[c].map((x) => RANKS[x >> 2] + 'cdhs'[x & 3]).join(''), weights[c]]); return 0 })
-  if (of.every((w) => w === 1)) return 'random'
+  if (of[0] && of.every((w) => w === of[0])) return '100%' + (of[0] === 1 ? '' : ':' + of[0])
   const runs = (line) => { for (let i = 0, j; i < line.length; i = j) { for (j = i + 1; j < line.length && of[line[j]] === of[line[i]];) j++; const [a, b] = [kindName(line[i]), kindName(line[j - 1])]; add(j === i + 1 ? a : i ? a + '-' + b : b + '+', of[line[i]]) } }
   runs(Array.from({ length: 13 }, (_, i) => (12 - i) * 14)); for (const s of ['s', 'o']) for (let h = 12; h > 0; h--) runs(Array.from({ length: h }, (_, i) => numberOf(h, h - 1 - i, s)))
   for (const [what, w] of single) add(what, w); return out.join(', ')
@@ -135,7 +135,7 @@ class Library {
     return h.review
   }
   /** Where a decision is, as the service describes it with every calculation. */
-  here(h, step) { const d = this.steps(h)[step]; return { words: { preflop: 'Before the flop', flop: 'Flop', turn: 'Turn', river: 'River' }[d.street] + ': ' + d.position + ' has to act, pot ' + (d.pot / h.bb).toFixed(1) + ' BB', status: 'betting', missing: 0, street: d.street, actor: d.seat, position: d.position, bb: h.bb, pot: d.pot, toCall: d.toCall, legal: d.legal, cards: h.players.find((p) => p.seat === d.seat).cards } }
+  here(h, step) { const d = this.steps(h)[step]; return { words: { preflop: 'Before the flop', flop: 'Flop', turn: 'Turn', river: 'River' }[d.street] + drawn(h.board.slice(0, { preflop: 0, flop: 3, turn: 4, river: 5 }[d.street])) + ': ' + d.position + ' has to act, pot ' + (d.pot / h.bb).toFixed(1) + ' BB', status: 'betting', missing: 0, street: d.street, actor: d.seat, position: d.position, bb: h.bb, pot: d.pot, toCall: d.toCall, legal: d.legal, cards: h.players.find((p) => p.seat === d.seat).cards } }
   /** The versions side by side: a row for each bet that was made, that a version likes, or that an older one knows. */
   compare(h, step) {
     const d = this.steps(h)[step], taken = { type: d.type, amount: d.type === 'raise' ? d.amount : 0 }, bets = (a) => a.choices.filter((c) => c.type === 'raise' && (a.version !== '5.41' || c.share > 0 || c.best || c.amount === taken.amount)).map((c) => c.amount), sizes = [...new Set([...VERSIONS.flatMap((v) => bets(this.think(h, step, v))), ...(taken.amount ? [taken.amount] : [])])].sort((a, b) => a - b)
@@ -243,7 +243,7 @@ class Library {
 }
 
 /** Waits until something is true in the stand-in. */
-const until = async (f) => { for (const end = Date.now() + 15000; !f(); await new Promise((r) => setTimeout(r, 20))) if (Date.now() > end) throw new Error('Not reached: ' + f) }
+const until = async (f) => { for (const end = Date.now() + 15000; !(await f()); await new Promise((r) => setTimeout(r, 20))) if (Date.now() > end) throw new Error('Not reached: ' + f) }
 /** Waits until the page "Study library" has written nothing for a moment, so that everything it has asked for has arrived, also on a slow machine. */
 const still = (d) => d.page.evaluate(() => new Promise((r) => { let timer; const done = () => { watch.disconnect(); r() }, again = () => { clearTimeout(timer); timer = setTimeout(done, 400) }, watch = new MutationObserver(again); watch.observe(document.querySelector('#p-library'), { subtree: true, childList: true, attributes: true, characterData: true }); again() }))
 

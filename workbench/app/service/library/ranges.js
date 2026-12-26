@@ -88,7 +88,7 @@ function about(weights) { const hands = sum(weights); return { weights, classes:
 function writeRange(list) {
   const weights = Array.from(list, (w) => cut(Math.min(1, Math.max(0, Number(w) || 0)))), out = [], with_ = (what, w) => out.push(what + (w === 1 ? '' : ':' + w))
   if (weights.length !== COMBOS) throw new Error('A range has 1,326 weights')
-  if (weights.every((w) => w === weights[0])) return weights[0] ? 'random' + (weights[0] === 1 ? '' : ':' + weights[0]) : ''
+  if (weights.every((w) => w === weights[0])) return weights[0] ? '100%' + (weights[0] === 1 ? '' : ':' + weights[0]) : ''
   // the weight of each kind of hand: that of most of its pairs of cards, when it is shorter to name the others one by one; else the pairs of cards are all named
   const single = [], of = MEMBERS.map((members) => {
     const count = new Map(); for (const c of members) count.set(weights[c], (count.get(weights[c]) || 0) + 1)

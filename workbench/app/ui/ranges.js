@@ -19,7 +19,9 @@ export async function rangeList(rev) {
 }
 
 export function createRanges({ tell, online }) {
-  const asked = newest(); let weights = Array(1326).fill(0), text = '', was = '', from = null, back = [], fresh = true, stale = false, writing = 0, typing = null      // was: the text of the range that was opened (from); back: what stood here before; stale: the square has changed, and the app has not written its text yet; writing: when it was asked for that (0: it is not being asked)
+  // The square (weights) and the field say the same, or one of them is ahead: the square while text is null, because the app has not written it yet, and the field while typed is true, because the app has not read it yet.
+  // late: the hands that were pressed in the square since then, as a text. from: the range that was opened or kept: { id (null: none), name, text }.
+  const asked = newest(); let weights = Array(1326).fill(0), text = '', typed = false, late = '', from = { id: null, name: '', text: '' }, back = [], fresh = true, lost = false, since = 0, typing = null, doomed = null      // back: what stood here before; fresh: nothing is being drawn just now; lost: the last question found no answer; since: when it was asked; doomed: the range that the question to delete names
   let list = [], had = null, visible = false, busy = false, last = 0, pause = 0, came = false
 
   // ---- the square and the brush
@@ -28,21 +30,30 @@ export function createRanges({ tell, online }) {
   const brushes = segment('range-brush', [['1', '100%'], ['0.75', '75%'], ['0.5', '50%'], ['0.25', '25%']], '1', 'How much a hand counts'), own = el('input', { type: 'number', id: 'range-own', min: '1', max: '100', step: '1', inputmode: 'numeric', placeholder: '1 to 100' })
   const ownBrush = () => { const x = Number(own.value); return own.value !== '' && x >= 1 && x <= 100 ? Math.round(x) / 100 : null }, brush = () => ownBrush() ?? Number(brushes.querySelector('input:checked')?.value ?? 1)
   brushes.addEventListener('change', () => { own.value = '' }); own.addEventListener('input', () => { const mine = ownBrush() !== null; for (const box of brushes.querySelectorAll('input')) box.checked = !mine && box.value === '1' })
-  const matrix = new Matrix({ label: 'The hands of the range', edit: { weight: brush, level, paint(hands, weight) { remember(); for (const h of hands) for (const c of KINDS[h].combos) weights[c] = weight; draw() }, done() { fresh = true; write() } } })
+  const matrix = new Matrix({ label: 'The hands of the range', edit: { weight: brush, level, paint(hands, weight) { if (fresh) remember(); fresh = false; asked(); clearTimeout(typing); if (typed) late += hands.map((h) => ' ' + KINDS[h].name + ':' + weight).join(''); text = null; for (const h of hands) for (const c of KINDS[h].combos) weights[c] = weight; draw() }, done() { fresh = true; sync() } } })
   const all = (words, id, fits) => button(words, () => matrix.all(KINDS.filter(({ h }) => fits(h)).map(({ h }) => h)), { id }), helpers = el('div', { class: 'row', role: 'group', 'aria-label': 'Many hands at once' }, all('Pairs', 'range-pairs', GROUPS.pairs), all('Suited', 'range-suited', GROUPS.suited), all('Offsuit', 'range-offsuit', GROUPS.offsuit), all('All hands', 'range-all', () => true))
-  const undo = button('Take back', () => { const before = back.pop(); if (!before) return; asked(); clearTimeout(typing); stale = false; ({ weights, text, was, from } = before); field.value = text; name.value = before.name; say(''); draw() }, { id: 'range-back' }), clear = button('Empty', () => begin(null), { id: 'range-new' })
+  const undo = button('Take back', () => {
+    if (typed && !late) typed = false; else { const before = back.pop(), mine = from; if (!before) return; ({ weights, text, typed, late, from } = before); field.value = before.field; if (from !== mine) name.value = before.name }      // what was typed and not read goes first
+    asked(); if (!typed && text !== null) field.value = text; say(''); sayName(''); draw(); sync()
+  }, { id: 'range-back' }), clear = button('Empty', () => begin(null), { id: 'range-new' })
 
   // ---- text, name, keeping
 
-  const size = el('b'), pairs = el('span', { class: 'hint' }), title = el('h2'), problem = el('p', { class: 'problem', id: 'range-problem', role: 'alert', hidden: true }), told = el('p', { class: 'fine', role: 'status' })
-  const field = el('textarea', { id: 'range-text', rows: '5', spellcheck: 'false', autocomplete: 'off', 'aria-describedby': 'range-hint range-problem', oninput: () => { clearTimeout(typing); typing = setTimeout(read, TYPED_MS) }, onchange: () => { clearTimeout(typing); read(true) } })
-  const name = el('input', { type: 'text', id: 'range-name', maxlength: '80', autocomplete: 'off', oninput: () => { put(told, ''); drawName() } }), note = el('p', { class: 'hint' })
+  const size = el('b'), pairs = el('span', { class: 'hint' }), title = el('h2'), problem = el('p', { class: 'problem', id: 'range-problem', role: 'alert', hidden: true }), nameless = el('p', { class: 'problem', id: 'range-nameless', role: 'alert', hidden: true }), told = el('p', { class: 'fine', role: 'status' })
+  const field = el('textarea', { id: 'range-text', rows: '5', spellcheck: 'false', autocomplete: 'off', 'aria-describedby': 'range-hint range-problem', oninput: () => { asked(); typed = true; late = ''; clearTimeout(typing); typing = setTimeout(sync, TYPED_MS); draw() }, onchange: () => { if (typed) sync(); else if (text !== null) field.value = text } })
+  const name = el('input', { type: 'text', id: 'range-name', maxlength: '80', autocomplete: 'off', 'aria-describedby': 'range-nameless', oninput: () => { put(told, ''); sayName(''); drawName() } }), note = el('p', { class: 'hint' })
   const keep = button('Keep this range', () => press(keep, async () => {
-    if (!name.value.trim()) { name.focus(); throw new AppError('no-name', 'Give this range a name first.') }
-    const got = obj(await post('/api/library/range/save', { name: name.value, text: raw() })); from = { id: got.id, name: str(got.name) }; text = was = field.value = str(got.text); name.value = from.name; put(told, got.replaced === true ? 'Kept. It has taken the place of the old one.' : 'Kept.'); knownRev = null; load(); draw()
-  }, say), { id: 'range-keep', class: 'btn go', 'data-busy': 'Keeping' })
-  const drop = asking('Delete this range', () => 'Delete "' + obj(from).name + '"? This cannot be undone.', (b) => press(b, async () => { await post('/api/library/range/delete', { id: from.id }); from = null; was = ''; knownRev = null; put(told, 'Deleted. The hands still stand here.'); await load(); draw(); name.focus() }, tell))
-  const say = (words) => { put(problem, words); show(problem, !!words); attr(field, 'aria-invalid', words && /piece|hand|range/i.test(words) && document.activeElement === field ? 'true' : null) }
+    const mine = from, called = name.value; let words = here()      // what stands here at this moment is kept, or nothing, whatever is pressed next
+    try {
+      if (!called.trim()) throw new AppError('no-name', 'Give this range a name first.')
+      if (typed || text === null) words = (await sync()) ?? words
+      const got = obj(await post('/api/library/range/save', { name: called, text: words })), next = { id: got.id, name: str(got.name), text: str(got.text) }; if (!mine.id) Object.assign(mine, next); else if (from === mine && mine.id !== next.id) from = { ...next }; settled(next.id, next)
+      if (from.id === next.id) { if (name.value === called) name.value = next.name; put(told, got.replaced === true ? 'Kept. It has taken the place of the old one.' : 'Kept.') } knownRev = null; load(); draw()
+    } catch (e) { if (e.code === 'bad-range') { if (typed) field.focus(); say('Nothing was kept. ' + e.message, typed) } else if (['no-name', 'too-long', 'ready-name'].includes(e.code)) { name.focus(); sayName(e.message) } else throw e }
+  }, (words) => { say(words, false); sayName('') }), { id: 'range-keep', class: 'btn go', 'data-busy': 'Keeping' })
+  const drop = asking('Delete this range', () => { doomed = from; return 'Delete "' + from.name + '"? This cannot be undone.' }, (b) => press(b, async () => { const { id } = from; await post('/api/library/range/delete', { id }); settled(id, { id: null, name: '', text: '' }); knownRev = null; if (!from.id) put(told, 'Deleted. The hands still stand here.'); await load(); if (!from.id) name.focus() }, tell))
+  /** A sentence below the text, or below the name. wrong: what stands in that field is the reason. */
+  const below = (box, input) => (words, wrong = true) => { put(box, words); show(box, !!words); attr(input, 'aria-invalid', words && wrong ? 'true' : null) }, say = below(problem, field), sayName = below(nameless, name)
 
   // ---- the kept ones
 
@@ -51,35 +62,38 @@ export function createRanges({ tell, online }) {
   const walks = [walkable(lines, 'li', 'button', (x) => x.firstChild.hasAttribute('aria-current')), walkable(ready, 'li', 'button', (x) => x.firstChild.hasAttribute('aria-current'))]
   const node = el('div', { class: 'range-part' }, shelf,
     el('section', { class: 'panel range-square', 'aria-label': 'The square of all hands' }, el('div', { class: 'range-head' }, title, el('p', { role: 'status' }, size, ' ', pairs)), el('div', { class: 'range-tools' }, el('div', { class: 'row' }, el('span', { class: 'label' }, 'How much a hand counts'), brushes), el('label', { class: 'own' }, 'Another', own, '%')), matrix.node, el('div', { class: 'range-tools' }, helpers, el('div', { class: 'row' }, undo, clear))),
-    el('section', { class: 'panel range-side', 'aria-label': 'Text and name' }, el('label', { class: 'one' }, el('span', {}, 'The same as text'), field), problem, el('p', { class: 'hint', id: 'range-hint' }, 'For example: QQ+, AKs, AJo+, A5s-A2s, 76s-54s:0.5, AhKd, 30%. The number behind a colon says how much the hands count.'),
-      el('label', { class: 'one' }, el('span', {}, 'Name'), name), note, el('div', { class: 'row' }, keep, drop.node), told, el('p', { class: 'hint' }, 'A press on a field takes a hand in or out, and drawing over the square does it with many. A range that was kept can be given to another player in "What if" and in the explorer.')))
+    el('section', { class: 'panel range-side', 'aria-label': 'Text and name' }, el('label', { class: 'one' }, el('span', {}, 'The same as text'), field), problem, el('p', { class: 'hint', id: 'range-hint' }, 'For example: QQ+, AKs, AJo+, A5s-A2s, 76s-54s:0.5, AhKd, 30%. The number behind a colon says how much the hands count: 0.5 is half. 30% are the hands that win most often, 100% is every hand.'),
+      el('label', { class: 'one' }, el('span', {}, 'Name'), name), nameless, note, el('div', { class: 'row' }, keep, drop.node), told, el('p', { class: 'hint' }, 'A press on a field takes a hand in or out, and drawing over the square does it with many. A range that was kept can be given to another player in "What if" and in the explorer.')))
 
-  /** Before the first change of a stroke: what stands here now can be brought back. */
-  function remember() { if (!fresh) return; fresh = false; back.push({ weights: weights.slice(), text, was, from, name: name.value }); if (back.length > STEPS) back.shift(); put(told, '') }
-  /** Another range, or none, takes the place of this one. */
-  function begin(range) {
-    remember(); fresh = true; asked(); clearTimeout(typing); from = range && !range.ready ? { id: range.id, name: range.name } : null; name.value = from ? from.name : ''; field.value = text = was = str(obj(range).text); say('')
-    if (text) read(true); else { weights = Array(1326).fill(0); draw() }
+  /** What stands here now can be brought back: hands, text, name and range of the same moment. open: with what was typed and is not read yet */
+  function remember(open = typed) { back.push({ weights: weights.slice(), text, typed: open, late: open ? late : '', field: field.value, from, name: name.value }); if (back.length > STEPS) back.shift(); put(told, '') }
+  /** What is kept of a range is another one now: every state that belongs to it knows that, so that nothing old looks as if it was kept. */
+  function settled(id, next) { for (const x of [from, ...back.map((b) => b.from)]) if (x.id === id) Object.assign(x, next) }
+  /** Another range, or none, takes the place of this one. Everything changes at once, as soon as the app has read its hands. */
+  async function begin(range) {
+    const { id, name: called, text: words, ready } = obj(range), own = !ready && id ? id : null, now = asked(); clearTimeout(typing); lost = false; let next = { weights: Array(1326).fill(0), text: '' }
+    if (words) try { next = await read(words, now) } catch (e) { if (now.aborted) return; lost = true; since = Date.now(); say(e.message, false); if (!(e instanceof AppError)) console.error(e); return }
+    remember(); ({ weights, text } = next); typed = false; late = ''; from = { id: own, name: own ? called : '', text }; field.value = text; name.value = ready ? '' : str(called).slice(0, 80); say(''); sayName(''); draw()
   }
   /** The range as a plain text, every kind of hand by itself. The app makes the short one from it. */
   function raw() {
     const with_ = (what, w) => what + (w === 1 ? '' : ':' + w)
     return KINDS.flatMap(({ name: kind, combos }) => (combos.every((c) => weights[c] === weights[combos[0]]) ? (weights[combos[0]] ? [with_(kind, weights[combos[0]])] : []) : combos.filter((c) => weights[c]).map((c) => with_(COMBOS[c].map(cardName).join(''), weights[c])))).join(' ')
   }
-  /** The square was changed: the app writes the text. */
-  async function write() {
-    const now = asked(); stale = true; clearTimeout(typing); draw(); if (!online()) return; writing = Date.now()
-    try { const got = obj(await post('/api/library/range/read', { text: raw() }, undefined, now)); stale = false; field.value = text = str(got.text); say('') } catch (e) { if (now.aborted) return; say(e.message); if (!(e instanceof AppError)) console.error(e) }
-    draw()
-  }
-  /** The text was changed: the app reads it. tidy: nobody writes in the field any more, so the tidy text can take its place. */
-  async function read(tidy = false) {
-    if (field.value === text && arr(weights).some((w) => w) && !tidy) return; const now = asked(), typed = field.value
+  /** What stands here now as a text: what was typed, with the hands that were pressed after it, or the square. */
+  const here = () => (typed ? field.value + late : text ?? raw())
+  /** The app reads a text and writes it tidily: { weights, text } */
+  async function read(words, now) { const got = obj(await post('/api/library/range/read', { text: words }, undefined, now)), next = arr(got.weights); if (next.length !== 1326) throw new AppError('no-range', 'The app could not read this range.'); return { weights: next.slice(), text: str(got.text) } }
+  /** After a change the square and the field say the same again: the text that both show now, or nothing when it could not be read. Every other change ends the question, so an old answer never takes the place of something new. */
+  async function sync() {
+    clearTimeout(typing); lost = false; if (!typed && text !== null) return; if (!online()) { lost = true; return } const now = asked(); since = Date.now()
     try {
-      const got = obj(await post('/api/library/range/read', { text: typed }, undefined, now)), next = arr(got.weights); if (next.length !== 1326) throw new AppError('no-range', 'The app could not read this range.')
-      if (next.some((w, c) => w !== weights[c])) { remember(); fresh = true; weights = next.slice() }
-      stale = false; text = str(got.text); if (tidy) field.value = text; if (was && tidy && typed === was) was = text; say('')
-    } catch (e) { if (now.aborted) return; say(e.message); if (!(e instanceof AppError)) console.error(e) }
+      const next = await read(here(), now); if (typed && !late && next.weights.some((w, c) => w !== weights[c])) remember(false)
+      if (!typed || document.activeElement !== field) field.value = next.text; ({ weights, text } = next); typed = false; late = ''; say(''); draw(); return text      // nobody changes a text while it is written
+    } catch (e) {
+      if (now.aborted) return; if (late && e.code === 'bad-range') { typed = false; late = ''; await sync(); return }      // the text cannot be read, and the square was changed after it: so the square counts
+      lost = e.code === 'no-answer'; say(e.message, !lost); if (!(e instanceof AppError)) console.error(e)
+    }
     draw()
   }
   async function load() {
@@ -92,16 +106,16 @@ export function createRanges({ tell, online }) {
 
   const same = () => list.find((r) => !r.ready && r.name.toLowerCase() === name.value.trim().toLowerCase())
   function drawName() {
-    const old = same(), other = !!old && old.id !== obj(from).id, renamed = !!from && name.value.trim().toLowerCase() !== from.name.toLowerCase(), changed = text !== was, some = weights.some((w) => w)
-    put(note, !some ? 'Choose hands in the square first, or write them above.' : other ? 'You have a range with this name already. It will be replaced.' : renamed ? 'With another name this becomes one more range. The old one stays as it is.' : from && changed ? 'You have changed this range. The change is not kept yet.' : ''); show(note, !!note.textContent)
-    put(keep.firstChild, other ? 'Replace the old one' : from && !renamed ? 'Keep the change' : 'Keep this range'); able(keep, online() && some && (!from || renamed || changed))
+    const old = same(), other = !!old && old.id !== from.id, renamed = !!from.id && name.value.trim().toLowerCase() !== from.name.toLowerCase(), changed = typed || text !== from.text, some = typed ? !!field.value.trim() : weights.some((w) => w)
+    put(note, !some ? 'Choose hands in the square first, or write them above.' : other ? 'You have a range with this name already. It will be replaced.' : renamed ? 'With another name this becomes one more range. The old one stays as it is.' : from.id && changed ? 'You have changed this range. The change is not kept yet.' : ''); show(note, !!note.textContent)
+    put(keep.firstChild, other ? 'Replace the old one' : from.id && !renamed ? 'Keep the change' : 'Keep this range'); able(keep, online() && some && (!from.id || renamed || changed))
   }
   function draw() {
-    const percent = percentOf(weights), n = weights.reduce((a, w) => a + w, 0), example = !from && was && text === was ? list.find((r) => r.ready && r.text === was) : null
-    matrix.update(shaded(KINDS.map(({ h }) => level(h)))); put(size, share(percent) + ' of all hands.'); put(pairs, whole(n) + ' of the 1,326 pairs of cards that can be dealt'); put(title, from ? from.name : example ? example.name : 'A new range')
-    const fill = (box, items) => keyed(box, items, (r) => r.id, (r) => { const words = el('span'), part = el('span', { class: 'meta' }), v = { r, words, part, press: el('button', { type: 'button', class: 'choose-line', onclick: () => begin(v.r) }, words, part) }; v.node = el('li', {}, v.press); return v }, (v, r) => { v.r = r; put(v.words, r.name); put(v.part, share(r.percent)); attr(v.press, 'aria-current', r.id === obj(from).id || r === example ? 'true' : null); attr(v.press, 'title', r.text) })
+    const percent = percentOf(weights), n = weights.reduce((a, w) => a + w, 0), example = !from.id && from.text && text === from.text ? list.find((r) => r.ready && r.text === text) : null
+    matrix.update(shaded(KINDS.map(({ h }) => level(h)))); put(size, share(percent) + ' of all hands.'); put(pairs, whole(n) + ' of the 1,326 pairs of cards that can be dealt'); put(title, from.id ? from.name : example ? example.name : 'A new range')
+    const fill = (box, items) => keyed(box, items, (r) => r.id, (r) => { const words = el('span'), part = el('span', { class: 'meta' }), v = { r, words, part, press: el('button', { type: 'button', class: 'choose-line', onclick: () => begin(v.r) }, words, part) }; v.node = el('li', {}, v.press); return v }, (v, r) => { v.r = r; put(v.words, r.name); put(v.part, share(r.percent)); attr(v.press, 'aria-current', r.id === from.id || r === example ? 'true' : null); attr(v.press, 'title', r.text) })
     fill(lines, list.filter((r) => !r.ready)); fill(ready, list.filter((r) => r.ready)); show(none, came && !list.some((r) => !r.ready)); for (const walk of walks) walk()
-    show(drop.node, !!from); able(undo, back.length > 0); able(clear, n > 0); enable()
+    if (doomed && doomed !== from) { doomed = null; dismiss(drop.node) } show(drop.node, !!from.id); able(undo, back.length > 0 || typed); able(clear, n > 0 || !!field.value); enable()
   }
   function enable() { drop.able(online()); drawName() }
   draw()
@@ -109,13 +123,13 @@ export function createRanges({ tell, online }) {
   return {
     node,
     /** { text, name }: hands from another part, for example what an opponent can hold. */
-    open(what) { if (str(obj(what).text)) { begin({ text: what.text, ready: true }); name.value = str(what.name).slice(0, 80); drawName() } },
+    open(what) { if (str(obj(what).text)) begin({ text: what.text, name: what.name }) },
     show(yes) { visible = yes; if (yes && !came && !busy) load() },
     close() { return dismiss(node) },
     update(state) {
       const rev = num(obj(state.library).rev), due = rev !== had; had = rev
       if (visible && !busy && online() && (due || !came) && (due || Date.now() - last > pause)) load()
-      if (stale && online() && fresh && Date.now() - writing > AGAIN_MS) write()      // the connection was lost before the app had written the text
+      if (lost && online() && fresh && Date.now() - since > AGAIN_MS) sync()      // the connection was lost before the app had read or written what stands here
       enable()
     },
   }
@@ -124,28 +138,28 @@ export function createRanges({ tell, online }) {
 /**
  * What the others are thought to hold, or how they play, as the user wants it: a line for every player. styles: ways of playing can be chosen too. changed(): something else was chosen.
  * Hands and ways of playing do not go together: when the solver is told how somebody plays, it finds out itself which hands he has then.
- * A chosen range can be deleted in the meantime. Then the line says so, and value() refuses, so that nothing is calculated without it behind the user's back.
+ * A chosen range can be deleted in the meantime, and a field can be empty. Then value() refuses, so that nothing is calculated without these hands behind the user's back.
  */
 export function createOpponents({ styles = true, changed = () => {} }) {
-  let players = [], actor = null, ranges = [], want = {}      // want: seat -> { kind: 'range' | 'style' | 'text', value, name (of the range) }; actor: who has to act now, he gets no line
+  let players = [], actor = null, ranges = [], want = {}, said = ''      // want: seat -> { kind: 'range' | 'style' | 'text', value, name (of the range) }; actor: who has to act now, he gets no line; said: what value() gave last, in words
   const list = el('ul', { class: 'opponents' }), told = el('p', { class: 'hint', role: 'status', hidden: true }), lost = el('p', { class: 'problem', role: 'status', hidden: true }), node = el('div', { class: 'opponent-box' }, list, told, lost)
   const place = (seat) => str(obj(players.find((p) => String(p.seat) === String(seat))).position, 'the other player'), gone = (w) => w.kind === 'range' && !ranges.some((r) => r.id === w.value)
   /** What stands in the way: ranges that were chosen for these seats, and are not there any more. */
   const missing = (fits = () => true) => Object.entries(want).filter(([seat, w]) => fits(Number(seat)) && gone(w)).map(([seat, w]) => 'The range "' + w.name + '", which you gave ' + place(seat) + ', was deleted. Choose other hands for ' + place(seat) + ', or "As the solver sees it".').join(' ')
   const textOf = (w) => (w.kind === 'text' ? w.value.trim() : str(obj(ranges.find((r) => r.id === w.value)).text))
   function choose(p, value) {
-    const [kind, rest] = [value.split(':')[0], value.slice(value.indexOf(':') + 1)]; put(told, '')
+    const [kind, rest] = [value.split(':')[0], value.slice(value.indexOf(':') + 1)], { field } = list.known.get(p.seat); put(told, '')
     if (!value) delete want[p.seat]; else {
-      want[p.seat] = { kind, value: kind === 'text' ? '' : rest, name: str(obj(ranges.find((r) => r.id === rest)).name) }; const other = Object.keys(want).filter((s) => (want[s].kind === 'style') !== (kind === 'style')); for (const s of other) delete want[s]
+      want[p.seat] = { kind, value: kind === 'text' ? field.value : rest, name: str(obj(ranges.find((r) => r.id === rest)).name) }; const other = Object.keys(want).filter((s) => (want[s].kind === 'style') !== (kind === 'style')); for (const s of other) delete want[s]
       if (other.length) put(told, 'Chosen hands and a way of playing cannot be used together. So ' + other.map(place).join(' and ') + ' was set back.')
     }
-    draw(); if (kind === 'text') list.known.get(p.seat).field.focus(); else changed()
+    draw(); if (kind === 'text') field.focus(); if (kind !== 'text' || field.value.trim()) changed()
   }
   const items = () => [['', 'As the solver sees it'], ...[['Your ranges', ranges.filter((r) => !r.ready).map((r) => ['range:' + r.id, r.name + ', ' + share(r.percent)])], ['Examples', ranges.filter((r) => r.ready).map((r) => ['range:' + r.id, r.name])], ['Ways of playing', styles ? STYLES.map(([word, name]) => ['style:' + word, name]) : []]].filter(([, x]) => x.length).map(([group, x]) => ({ group, items: x })), ['text:', 'Write the hands …']]
   function draw() {
     const all = items()
     keyed(list, players.filter((p) => p.seat !== actor), (p) => p.seat, (p) => {
-      const words = el('span'), box = el('select', { onchange: () => choose(v.p, box.value) }), field = el('input', { type: 'text', autocomplete: 'off', spellcheck: 'false', maxlength: '4000', placeholder: 'QQ+, AKs, AJo+', onchange: () => { if (want[v.p.seat]) { want[v.p.seat].value = field.value; changed() } } }), v = { p, words, box, field, node: el('li', {}, el('label', { class: 'one' }, words, box), field) }; return v
+      const words = el('span'), box = el('select', { onchange: () => choose(v.p, box.value) }), field = el('input', { type: 'text', autocomplete: 'off', spellcheck: 'false', maxlength: '4000', placeholder: 'for example QQ+, AKs, AJo+', oninput: () => { if (want[v.p.seat]) want[v.p.seat].value = field.value }, onchange: () => { if (want[v.p.seat]) changed() } }), v = { p, words, box, field, node: el('li', {}, el('label', { class: 'one' }, words, box), field) }; if (obj(want[p.seat]).kind === 'text') field.value = want[p.seat].value; return v
     }, (v, p) => { v.p = p; const w = want[p.seat], value = !w ? '' : w.kind === 'text' ? 'text:' : w.kind + ':' + w.value; put(v.words, str(p.position, 'Seat ' + (p.seat + 1))); options(v.box, w && gone(w) ? [...all, [value, w.name + ' (deleted)']] : all); if (v.box.value !== value) v.box.value = value; show(v.field, obj(w).kind === 'text'); attr(v.field, 'aria-label', 'The hands of ' + str(p.position)) })
     show(told, !!told.textContent); put(lost, missing((seat) => seat !== actor)); show(lost, !!lost.textContent)
   }
@@ -154,10 +168,15 @@ export function createOpponents({ styles = true, changed = () => {} }) {
     /** players: [{ seat, position }], in the order in which they are shown. What was chosen for a player who is not among them is forgotten. acts: the seat that has to act; what was chosen for it waits until it is another one's turn. */
     set(next, acts = null) { players = arr(next); actor = acts; for (const seat of Object.keys(want)) if (!players.some((p) => String(p.seat) === seat)) delete want[seat]; draw() },
     async refresh(rev) { try { ranges = await rangeList(rev); draw() } catch (e) { if (!(e instanceof AppError)) console.error(e) } },
-    /** What was chosen for the seats that fit, as a situation takes it: { ranges: { seat: text } }, { styles: { seat: word } } or nothing. Refused when one of the ranges was deleted. */
-    value(fits = () => true) { const why = missing(fits); if (why) throw new AppError('range-gone', why); const by = (kind) => Object.fromEntries(Object.entries(want).filter(([seat, w]) => fits(Number(seat)) && (w.kind === 'style') === (kind === 'style')).map(([seat, w]) => [seat, w.kind === 'style' ? w.value : textOf(w)]).filter(([, x]) => x)), ranged = by('range'), styled = by('style'); return Object.keys(styled).length ? { styles: styled } : Object.keys(ranged).length ? { ranges: ranged } : {} },
-    /** The same in words: "BTN: my range", for the note of a kept calculation. */
-    words: (fits = () => true) => Object.entries(want).filter(([seat]) => fits(Number(seat))).map(([seat, w]) => { const name = w.kind === 'style' ? STYLES.find(([x]) => x === w.value)?.[1] : w.kind === 'range' ? obj(ranges.find((r) => r.id === w.value)).name : w.value; return name ? str(obj(players.find((p) => String(p.seat) === seat)).position) + ': ' + name : '' }).filter(Boolean).join('; '),
-    clear() { want = {}; put(told, ''); draw() },
+    /** What was chosen for the seats that fit, as a situation takes it: { ranges: { seat: text } }, { styles: { seat: word } } or nothing. Refused when one of the ranges was deleted, and when hands are still to be written: then the field waits for them. */
+    value(fits = () => true) {
+      const why = missing(fits); if (why) throw new AppError('range-gone', why)
+      const chosen = Object.entries(want).filter(([seat]) => fits(Number(seat))), [seat] = chosen.find(([, w]) => w.kind === 'text' && !w.value.trim()) || []
+      if (seat) { const box = node.closest('details'); if (box) box.open = true; if (!node.contains(document.activeElement)) list.known.get(Number(seat)).field.focus(); throw new AppError('no-hands', 'Write the hands of ' + place(seat) + ', or choose "As the solver sees it".') }
+      said = chosen.map(([seat, w]) => place(seat) + ': ' + (w.kind === 'style' ? STYLES.find(([x]) => x === w.value)?.[1] : w.kind === 'range' ? w.name : w.value.trim())).join('; '); const by = (kind) => Object.fromEntries(chosen.filter(([, w]) => (w.kind === 'style') === (kind === 'style')).map(([seat, w]) => [seat, w.kind === 'style' ? w.value : textOf(w)])), ranged = by('range'), styled = by('style'); return Object.keys(styled).length ? { styles: styled } : Object.keys(ranged).length ? { ranges: ranged } : {}
+    },
+    /** What value() gave last, in words: "BTN: my range", for the note of a kept calculation. What is chosen after the question does not belong to its answer. */
+    words: () => said,
+    clear() { want = {}; said = ''; for (const v of list.known?.values() ?? []) v.field.value = ''; put(told, ''); draw() },
   }
 }

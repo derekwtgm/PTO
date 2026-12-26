@@ -37,7 +37,7 @@ const refuses = (change, pattern, code = 'bad-situation') => assert.throws(() =>
 
 test('a situation is played step by step and told in words', () => {
   const p = spot.play(BASE)
-  assert.equal(p.words, 'Turn: SB has to act against BTN, pot 13.5 BB, nothing to call'); assert.deepEqual(p.legal, { canCheck: true, callAmount: 0, canRaise: true, minRaiseTo: 100, maxRaiseTo: 9450 })
+  assert.equal(p.words, 'Turn 7♣ 8♥ 9♠ 10♦: SB has to act against BTN, pot 13.5 BB, nothing to call'); assert.deepEqual(p.legal, { canCheck: true, callAmount: 0, canRaise: true, minRaiseTo: 100, maxRaiseTo: 9450 })
   assert.deepEqual(p.history.map((x) => x.words), ['BTN raises to 2.5 BB', 'SB calls 2.0 BB', 'BB calls 1.5 BB', 'SB checks', 'BB checks', 'BTN bets 3.0 BB', 'SB calls 3.0 BB', 'BB folds']); assert.deepEqual(p.history[5], { step: 5, seat: 0, position: 'BTN', street: 'flop', type: 'raise', amount: 300, pot: 750, toCall: 0, paid: 300, allIn: false, words: 'BTN bets 3.0 BB' })
   // whoever puts in the last chip is all-in, with a bet, a raise or a call; before the flop also when a blind is in already
   const last = spot.play({ ...BASE, stacks: [2000, 1000, 10000], actions: [{ type: 'raise', amount: 250 }, { type: 'raise', amount: 1000 }, { type: 'call' }, { type: 'raise', amount: 2000 }] }).history, call = spot.play({ ...BASE, stacks: [10000, 1000, 600], actions: [{ type: 'raise', amount: 300 }, { type: 'call' }, { type: 'raise', amount: 600 }, { type: 'raise', amount: 1200 }, { type: 'call' }] }).history, bet = spot.play({ ...BASE, stacks: [1000, 1000, 1000], actions: [{ type: 'call' }, { type: 'call' }, { type: 'check' }, { type: 'raise', amount: 900 }] }).history

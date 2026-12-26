@@ -788,6 +788,8 @@ Ways from part to part: `go('review', id)`, `go('review', { id, step })`, `go('r
 
 What is calculated stands in one line above all parts (`library.job`, `library.last` in the state) and can be cancelled there. The result is
 asked for by the number of the job (`GET /api/library/calculation?id=`) as soon as the state no longer shows that job as running.
+What stands in a field at the moment of a press is what is asked for, kept or saved, also when the app has not read it yet; a text that cannot be read is refused with a sentence, and then nothing is asked for and nothing is kept.
+A result that somebody waits for comes into view, as much of it as there is room for, and the keyboard goes to its heading, unless they are writing. In a low or narrow window the page itself scrolls for that.
 A file with hands is read piece by piece, cut where a hand begins, and sent in parts one after the other; a full library is a file of some 350 MB, and 2 GB are possible. It can be a text of many poker programs, a file of the library, one of the page History, or the hands
 that 6.4 to 6.6 had recorded (docs/study-library.md 4 and 5).
 Where "Tournament" can be chosen, the page asks what is played for with the same fields (`prizeFields` in `setup.js`): a chart before the flop, a scenario, and the notes of a hand from a text; ready choices or own percentages, and the players at other tables as "12 x 25, 3 x 8.5".

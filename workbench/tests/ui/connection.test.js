@@ -149,7 +149,7 @@ test('the security rules are really in force: foreign and inline code does not r
 test('the files: few, small, without inline code, foreign addresses, markup from data, or words the app must not use', () => {
   const on = fs.readdirSync(UI).sort(); assert.deepEqual(on, [...FILES].sort()); assert.ok(on.length <= 23)      // 13 up to milestone 6.13; opponents.js is new (docs/records/6.14-core-page.md), and the study library has nine files of its own (docs/records/6.14-page.md)
   const read = (f) => fs.readFileSync(path.join(UI, f), 'utf8'), html = read('index.html')
-  assert.ok(on.reduce((n, f) => n + fs.statSync(path.join(UI, f)).size, 0) < 620000)      // 290,000 up to 6.13; the study library alone has 230,000 (docs/records/6.14-page2.md). The limit was raised for the fields for prizes, other tables and rake (docs/records/6.14-fixes-library-2.md), and for the decision time and the study library together (docs/records/6.14.md)
+  assert.ok(on.reduce((n, f) => n + fs.statSync(path.join(UI, f)).size, 0) < 650000)      // 290,000 up to 6.13; the study library alone has 230,000 (docs/records/6.14-page2.md). The limit was raised for the fields for prizes, other tables and rake (docs/records/6.14-fixes-library-2.md), for the decision time and the study library together, and for the corrections after the review by a beginner (docs/records/6.14.md)
   assert.doesNotMatch(html, /\son[a-z]+\s*=|\sstyle\s*=|<style|javascript:/i); assert.equal((html.match(/<script/g) || []).length, 1); assert.match(html, /<script type="module" src="\/app\.js"><\/script>/)
   for (const f of on) {
     const text = read(f); assert.doesNotMatch(text, /https?:\/\/(?!www\.w3\.org\/|127\\?\.0)/, f + ' names a foreign address'); assert.doesNotMatch(text, /\r|\t/, f)

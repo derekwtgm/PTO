@@ -96,6 +96,12 @@ ui('a kept chart for prizes opens with its prizes, those of the list as well as 
   assert.equal(await d.$('chart-own-others').inputValue(), '7 x 30')
 })
 
+ui('a place that is kept has its shared cards in the title, so two boards can be told apart, and no sentence stands in the list twice', {}, async (d) => {
+  await open(d); const { library } = d.f, title = d.page.locator('.explorer-side input[type=text]').last(), keep = async () => { const n = library.calculations.length; await d.page.click('.explorer-side .btn:has-text("Keep this calculation")'); await until(() => library.calculations.length === n + 1) }, words = (cards) => 'Flop ' + cards + ': BB has to act against BTN, pot 5.5 BB, nothing to call'
+  await toFlop(d); assert.equal(plain(await title.inputValue()), words('7♣ 8♥ 9♠')); await keep(); await d.page.click('.way button:has-text("Flop")'); await still(d); await deal(d, 'ThTdAc'); assert.equal(plain(await title.inputValue()), words('10♥ 10♦ A♣')); await keep()
+  d.f.push(); await d.page.click('label:has(input[name=library-view][value=review])'); const list = d.page.locator('.calculation'); await list.nth(1).waitFor(); const lines = (await list.allInnerTexts()).map(plain); assert.equal(lines.length, 2); for (const [i, cards] of ['10♥ 10♦ A♣', '7♣ 8♥ 9♠'].entries()) assert.match(lines[i], new RegExp('^' + words(cards) + ' today, \\d\\d:\\d\\d · solver 5\\.41$'))
+})
+
 ui('only the newest question counts: the answer to an older one does not take its place', {}, async (d) => {
   await open(d); const real = d.f.answer.bind(d.f); let free; const gate = new Promise((r) => { free = r }); d.f.answer = async (req, res) => { if (/chart\?.*position=CO/.test(req.url)) await gate; return real(req, res) }
   await d.page.selectOption('#chart-position', 'CO'); await d.says('.explorer-square [role=status]', 'The solver is asked'); const older = d.page.waitForEvent('requestfailed', (r) => /chart\?.*position=CO/.test(r.url())); await d.page.selectOption('#chart-position', 'SB'); await d.page.waitForFunction(() => document.querySelector('.explorer-square h2').textContent.includes('SB has to act')); assert.equal((await older).failure().errorText, 'net::ERR_ABORTED'); free(); await still(d)
@@ -219,6 +225,32 @@ ui('the hands of the players: in the list, in the square, and given by the user'
   library.answer('POST /api/library/range/delete', null, { id: library.ranges.find((r) => r.name === 'Tight caller').id }); d.f.push(); await d.says('.opponent-box .problem', words); assert.equal(await box.evaluate((b) => b.selectedOptions[0].textContent), 'Tight caller (deleted)')
   await d.page.selectOption('#explorer-view', 'other'); await d.says('.explorer-square .problem', words); assert.equal(nodes(d).length, n); await d.clean('a range that was deleted')
   await box.selectOption(''); await still(d); assert.equal(nodes(d).length, n + 1); assert.deepEqual(nodes(d).at(-1).spot.ranges, {}); for (const at of ['.opponent-box', '.explorer-square']) assert.equal(await d.page.locator(at + ' .problem').isVisible(), false, at)
+})
+
+/** The lines in which the others are given hands: [position, choice, what stands in the field] */
+const lines = (d) => d.page.locator('.explorer-side .opponents li').evaluateAll((l) => l.map((x) => [x.querySelector('label span').textContent, x.querySelector('select').value, x.querySelector('input').value])), given = (d, n) => d.page.locator('.explorer-side .opponents li').nth(n)
+ui('hands that the user writes for a player: an empty field is refused, and the field shows them again when the line of the player comes back', { allow: FAILED_REQUEST }, async (d) => {
+  await open(d); await toFlop(d); await d.page.click('summary:has-text("Give the others hands of your choice")'); const box = given(d, 0).locator('select'), field = given(d, 0).locator('input'), n = nodes(d).length, words = 'Write the hands of BTN, or choose "As the solver sees it".'
+  await box.selectOption('text:'); await go(d, 'Check'); await d.says('.explorer-square .problem', words); assert.equal(nodes(d).length, n, 'nothing was asked without them'); assert.equal(await heading(d), 'On the flop: BB has to act'); assert.equal(await field.evaluate((x) => x === document.activeElement), true)
+  await d.page.keyboard.type('QQ+'); await d.page.keyboard.press('Tab'); await until(() => nodes(d).length === n + 1); assert.deepEqual(nodes(d).at(-1).spot.ranges, { 0: 'QQ+' }); await still(d); assert.equal(await d.page.locator('.explorer-square .problem').isVisible(), false)
+  await go(d, 'Check'); assert.deepEqual(await lines(d), [['BB', '', '']]); await go(d, 'Check'); await deal(d, '2d'); assert.deepEqual(nodes(d).at(-1).spot.ranges, { 0: 'QQ+' }); assert.deepEqual(await lines(d), [['BTN', 'text:', 'QQ+']], 'the field shows what counts')
+})
+ui('hands for the others and the form for the charts: what both say is what is calculated, also after a refusal; another hand begins without them', { allow: FAILED_REQUEST }, async (d) => {
+  await open(d); await d.page.click('summary:has-text("Give the others hands of your choice")'); await given(d, 0).locator('select').selectOption('text:'); await d.page.click('[data-depth="40"]'); await still(d); await d.says('.explorer-square .problem', 'Write the hands of SB, or choose "As the solver sees it".')
+  await d.page.keyboard.type('QQ+'); await d.page.keyboard.press('Tab'); await still(d); assert.equal(charts(d).at(-1).depthBB, '40'); assert.deepEqual([nodes(d).at(-1).spot.ranges, nodes(d).at(-1).spot.stacks[0]], [{ 1: 'QQ+' }, 40 * nodes(d).at(-1).spot.bb], 'the chart of the form, with these hands')
+  // other hands, and at once another view: both belong to the new hands
+  const { answer } = d.f; let free; const gate = new Promise((r) => { free = r }); d.f.answer = async (req, res) => { if (req.url.includes('/library/node')) await gate; return answer.call(d.f, req, res) }; await given(d, 0).locator('input').fill('77+'); await d.page.focus('#explorer-view'); await d.page.selectOption('#explorer-view', 'other'); await d.page.waitForTimeout(200); free(); d.f.answer = answer
+  await d.says('#explorer-meaning', '5.40 does something else in about'); await still(d); assert.deepEqual(nodes(d).slice(-2).map((x) => [x.version, x.spot.ranges[1]]), [['5.41', '77+'], ['5.40', '77+']]); await d.says('.holders', new RegExp('SB .*about ' + readRange('77+').percent.toFixed(1) + '% of all hands'))
+  // a chart that is played out knows nothing of these hands: it says so, and when it is kept its note does not name them
+  await d.page.selectOption('#chart-version', '5.39'); await still(d); await d.page.click('#chart-make'); await until(() => d.f.library.job); d.f.library.finish(); d.f.push(); await d.says('.source', 'Solver 5.39'); await d.says('.explorer-side', 'The hands that you gave the others are not counted in this chart.'); await d.page.click('.explorer-side .btn:has-text("Keep this calculation")'); await until(() => d.f.library.calculations.length); assert.equal(d.f.library.calculations[0].note, '')
+  await d.page.selectOption('#chart-version', '5.41'); await still(d); assert.deepEqual(nodes(d).at(-1).spot.ranges, { 1: '77+' }); assert.doesNotMatch(await d.text('.explorer-side'), /not counted in this chart/)
+  // a decision of a hand of the library: nobody gave its players any hands
+  const { library } = d.f, h = library.hands.find((x) => x.origin === 'you' && library.steps(x).some((s) => s.seat === x.hero)), { step } = library.steps(h).find((s) => s.seat === h.hero); await d.page.click('label:has(input[name=library-view][value=hands])'); await d.page.click('.hand-list li[data-key="' + h.id + '"] .open'); await d.page.locator('.deed').first().waitFor()
+  await d.page.waitForFunction(() => { const deed = document.querySelector('.deed'); if (deed.getAttribute('aria-expanded') !== 'true') deed.click(); return deed.getAttribute('aria-expanded') === 'true' }); await d.page.locator('.deed-more:visible').getByRole('button', { name: 'What to do with every hand here' }).click(); await until(() => nodes(d).at(-1).id === h.id); await still(d); assert.equal(nodes(d).at(-1).step, step); assert.ok((await lines(d)).length && (await lines(d)).every(([, choice]) => choice === ''), JSON.stringify(await lines(d)))
+})
+ui('a stack that cannot be read: "Calculate this chart" calculates nothing, and the field is marked', {}, async (d) => {
+  await open(d); await d.page.selectOption('#chart-version', '5.39'); await still(d); const n = charts(d).length; await d.page.fill('#chart-depth', 'forty'); await d.page.click('#chart-make'); await still(d); await d.says('.explorer-square .problem', 'Write a stack from 1 to 1,000 big blinds.'); assert.equal(charts(d).length, n); assert.equal(await d.$('chart-depth').evaluate((x) => x === document.activeElement), true)
+  await d.page.fill('#chart-depth', '40'); await d.page.click('#chart-make'); await until(() => d.f.library.job); assert.equal(charts(d).at(-1).depthBB, '40'); assert.equal(await d.$('chart-depth').getAttribute('aria-invalid'), null)
 })
 
 ui('what another version does differently, and what every hand is worth', {}, async (d) => {

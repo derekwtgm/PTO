@@ -5,7 +5,7 @@ const { HandLedger } = require('../../app/engine/hand-ledger.js'), { LABELS, ass
 
 const no = (code, message) => { throw new UserError(code, message) }, cut = (x, n = 1) => Math.round(x * 10 ** n) / 10 ** n, sum = (l) => l.reduce((a, b) => a + b, 0), blinds = (x, bb) => cut(x / bb, 2).toFixed(1).replace(/(\d\.\d\d)\d+/, '$1') + ' BB'
 const RANKS = '23456789TJQKA', PAIRS = [], KINDS = Array.from({ length: 169 }, () => []); for (let x = 1; x < 52; x++) for (let y = 0; y < x; y++) { const a = Math.max(x >> 2, y >> 2), b = Math.min(x >> 2, y >> 2), h = a === b || (x & 3) === (y & 3) ? a * 13 + b : b * 13 + a; KINDS[h].push(PAIRS.length); PAIRS.push([x, y, h]) }
-const cardsIn = (t) => (String(t || '').match(/../g) || []).map((c) => RANKS.indexOf(c[0]) * 4 + 'cdhs'.indexOf(c[1])), mixed = (n) => { let x = n | 0; x = Math.imul(x ^ x >>> 15, 0x2c1b3c6d); x = Math.imul(x ^ x >>> 12, 0x297a2d39); return (x ^ x >>> 15) >>> 0 }
+const cardsIn = (t) => (String(t || '').match(/../g) || []).map((c) => RANKS.indexOf(c[0]) * 4 + 'cdhs'.indexOf(c[1])), drawn = (cards) => cards.map((c) => ' ' + RANKS[c >> 2].replace('T', '10') + '♣♦♥♠'[c & 3]).join(''), mixed = (n) => { let x = n | 0; x = Math.imul(x ^ x >>> 15, 0x2c1b3c6d); x = Math.imul(x ^ x >>> 12, 0x297a2d39); return (x ^ x >>> 15) >>> 0 }
 /** How strong a kind of hand is before the flop: 0 the best, 1 the worst, by the part of all hands that is better. */
 const STRENGTH = (() => { const worth = KINDS.map((_, h) => { const a = Math.floor(h / 13), b = h % 13, high = Math.max(a, b), low = Math.min(a, b); return a === b ? 26 + high * 2.4 : high * 1.7 + low + (a > b ? 3 : 0) - Math.min(4, high - low) * 0.8 }), order = worth.map((w, h) => [w, h]).sort((x, y) => y[0] - x[0]), out = Array(169); let n = 0; for (const [, h] of order) { out[h] = n / 1326; n += KINDS[h].length } return out })()
 
@@ -20,7 +20,7 @@ function play(s) {
     entry.words = who + ' ' + { fold: 'folds', check: 'checks', call: (allIn ? 'calls all-in with ' : 'calls ') + blinds(paid, bb), raise: (allIn ? 'goes all-in to ' : open ? 'bets ' : 'raises to ') + blinds(a.amount, bb) }[a.type]; L.apply({ seat: L.actor, type: a.type, amount: a.amount }); history.push(entry); deal()
   })
   const l = L.legal(), { actor, live } = L, missing = L.status === 'awaiting-board' ? (L.street ? 1 : 3) : 0, position = l ? names[actor] : null, cards = cardsIn(spot.cards)
-  const words = l ? { preflop: 'Before the flop', flop: 'Flop', turn: 'Turn', river: 'River' }[L.streetName] + ': ' + position + ' has to act' + (live.length === 2 ? ' against ' + names[live.find((i) => i !== actor)] : ', ' + live.length + ' players in the hand') + ', pot ' + blinds(L.pot, bb) + (l.canCheck ? ', nothing to call' : ', ' + blinds(l.callAmount, bb) + ' to call') : missing ? 'The ' + ['flop', 'turn', 'river'][L.street] + ' is missing: choose ' + (missing === 3 ? 'three cards' : 'one card') + '.' : 'The hand is over.'
+  const words = l ? { preflop: 'Before the flop', flop: 'Flop', turn: 'Turn', river: 'River' }[L.streetName] + drawn(L.board) + ': ' + position + ' has to act' + (live.length === 2 ? ' against ' + names[live.find((i) => i !== actor)] : ', ' + live.length + ' players in the hand') + ', pot ' + blinds(L.pot, bb) + (l.canCheck ? ', nothing to call' : ', ' + blinds(l.callAmount, bb) + ' to call') : missing ? 'The ' + ['flop', 'turn', 'river'][L.street] + ' is missing: choose ' + (missing === 3 ? 'three cards' : 'one card') + '.' : 'The hand is over.'
   return { spot, here: { words, status: l ? 'betting' : missing ? 'awaiting-board' : 'over', missing, street: L.streetName, actor, position, bb, pot: L.pot, toCall: l ? l.callAmount : 0, legal: l && { canCheck: l.canCheck, callAmount: l.callAmount, canRaise: l.canRaise, minRaiseTo: l.canRaise ? l.minRaiseTo : 0, maxRaiseTo: l.canRaise ? l.maxRaiseTo : 0 }, board: L.board.slice(), cards: cards.length ? cards : null,
     players: L.p.flatMap((p, seat) => (names[seat] ? [{ seat, position: names[seat], stack: p.stack, bet: p.bet, total: p.total, folded: L.displayFolded(seat) }] : [])), history } }
 }
@@ -63,4 +63,4 @@ function chartOptions(q) {
     ...group('all-in', 'Somebody has gone all-in', before.map((x) => [x + ' all-in', x + ' goes all-in'])), ...group('3-bet', 'You have raised, and somebody raises again (3-bet)', depth > 12 ? after.map((y) => [q.position + ' raise, ' + y + ' raise', q.position + ' raises, ' + y + ' raises again']) : [])] }
 }
 
-module.exports = { LABELS, PAIRS, KINDS, STRENGTH, cardsIn, play, strategyOf, chartSpot, chartOptions }
+module.exports = { LABELS, PAIRS, KINDS, STRENGTH, cardsIn, drawn, play, strategyOf, chartSpot, chartOptions }

@@ -74,6 +74,11 @@ ui('the same state writes nothing, in every part', { scene: 'library' }, async (
   }
 })
 
+ui('a jump to another part begins at its top, also where the whole page scrolls', { scene: 'library' }, async (d) => {
+  await open(d); await part(d, 'explorer'); await part(d, 'hands'); await entry(d, 0).locator('.open').click(); await d.page.locator('.deed').first().click(); const top = (where) => d.page.locator(where).evaluate((x) => x.getBoundingClientRect().top)
+  for (const [width, height] of [[911, 512], [1024, 768], [1366, 768]]) { await d.page.setViewportSize({ width, height }); await part(d, 'review'); await d.page.locator('.deed-more:visible').getByRole('button', { name: 'What to do with every hand here' }).click(); await d.page.locator('.explorer-part').waitFor(); await still(d); const menu = await top('#p-library > .toolbar'), at = await top('.explorer-part'); assert.ok(menu > 0 && at > menu && at < height / 2, 'in ' + width + ' x ' + height + ': ' + [menu, at]) }
+})
+
 // ---- the list
 
 ui('a hand in the list: star, cards, position, result, cards on the table, pot, tags and the largest mistake', { scene: 'library' }, async (d) => {
@@ -107,6 +112,19 @@ ui('search and filters: the service is asked for exactly this, the chips can be 
   await d.page.click('.switch:has(#library-star)'); await now({ star: '1' }); await d.page.click('.switch:has(#library-star)'); await now({})
   const day = new Date().setHours(0, 0, 0, 0); await d.page.selectOption('#library-days', '1'); await until(() => Number(last().from) === day); await d.says('.library-filter summary', 'Filters (1 chosen)'); await d.page.selectOption('#library-days', '7'); await until(() => Number(last().from) === new Date(day).setDate(new Date(day).getDate() - 6))
   await d.page.click('#library-clear'); await now({}); await d.$('library-text').fill('nothing like this'); await counts(d, 0); await d.says('.library-list .empty', 'No hand fits these filters.'); assert.equal(await d.page.locator('.library-tools').isVisible(), false); await d.clean('no hand fits')
+})
+
+ui('what stands in the search field counts at once, however quickly the next button is pressed; a chosen mark keeps its name when no hand has it any more', { scene: 'library' }, async (d) => {
+  await open(d); await counts(d, 64); const { library } = d.f, wanted = (q) => library.wanted(new URLSearchParams(q)).map((h) => h.id)
+  /** Writes into the search field and does something else in the same moment. */
+  const quick = (words, id, value) => d.page.evaluate(([words, id, value]) => { const f = document.querySelector('#library-text'), x = document.getElementById(id); f.focus(); f.value = words; f.dispatchEvent(new Event('input', { bubbles: true })); x.focus(); if (value === undefined) x.click(); else { x.value = value; x.dispatchEvent(new Event('change', { bubbles: true })) } }, [words, id, value])
+  const [file] = await Promise.all([d.page.waitForEvent('download'), quick('look at', 'library-save-json')]); assert.deepEqual(fs.readFileSync(await file.path(), 'utf8').split('\n').filter(Boolean), wanted({ text: 'look at' })); await counts(d, wanted({ text: 'look at' }).length)
+  await d.page.click('#library-clear'); await counts(d, 64); await quick('look at', 'library-kind', 'cash'); await counts(d, wanted({ text: 'look at', kind: 'cash' }).length); await still(d); assert.equal(await d.$('library-text').inputValue(), 'look at'); assert.deepEqual([asked(d).at(-1).text, asked(d).at(-1).kind], ['look at', 'cash'])
+  await d.page.click('#library-clear'); await counts(d, 64); const place = library.marks.find((m) => m.group === 'Position'), names = async () => (await d.page.locator('.chip').allInnerTexts()).map(plain); await d.page.selectOption('#library-mark', place.id); await counts(d, place.hands); assert.deepEqual(await names(), [place.name]); library.hands = library.hands.filter((h) => !wanted({ mark: place.id }).includes(h.id)); library.changed(); d.f.push(); await counts(d, 0); assert.ok(!library.marks.some((m) => m.id === place.id)); assert.deepEqual(await names(), [place.name])
+})
+ui('the question about deleting belongs to the hands it speaks of: when others are chosen it goes, and nothing is deleted', { scene: 'library' }, async (d) => {
+  await open(d); await counts(d, 64); const { library } = d.f, ask = d.page.locator('.library-tools .btn.quiet'), box = d.page.locator('.library-tools .asking'); await entry(d, 0).locator('input').check(); await ask.click(); await d.says('.library-tools .asking', 'Delete 1 hand? This cannot be undone.')
+  await entry(d, 1).locator('input').check(); assert.equal(await box.isVisible(), false); await ask.click(); await d.says('.library-tools .asking', 'Delete 2 hands?'); library.changed(); d.f.push(); await still(d); assert.equal(await box.isVisible(), true, 'the same two hands are chosen'); await d.page.check('#library-all'); assert.equal(await box.isVisible(), false); assert.equal(library.hands.length, 64); assert.equal(posted(d, 'hand/delete').length, 0)
 })
 
 test('the last days are days of the calendar, also when the clocks change in between', async () => {
@@ -172,7 +190,7 @@ ui('hands from a text: what was added, what was there already, what could not be
   await d.page.fill('#add-text', 'hand'); await d.page.click('#add-send'); await d.says('.library-add .note', '1 hand was added.'); assert.equal(await d.page.locator('.left-out li').count(), 0); assert.equal(await d.$('add-text').inputValue(), '')
   await d.page.fill('#add-text', '\n\n .\n'); d.f.library.read = () => ({}); await d.page.click('#add-send'); await d.says('.library-add .note', 'No hand was found in this text.'); assert.notEqual(await d.$('add-text').inputValue(), ''); assert.equal(await d.$('add-show').isVisible(), false); delete d.f.library.read
   d.f.library.refuse['POST /api/library/import'] = 'The library is full. Delete hands that you do not need any more.'; await d.page.click('#add-send'); await d.says('#add-problem', 'The library is full.'); await d.says('.library-add .problem', 'The library is full.'); d.f.library.refuse = {}
-  await d.page.fill('#add-text', 'hand'); await d.page.click('#add-send'); await d.page.click('#add-show'); await counts(d, 68); assert.equal(await d.$('library-sort').inputValue(), 'added'); assert.match((await rows(d))[0], /Added from a text/)
+  await d.page.fill('#add-text', 'hand'); await d.page.click('#add-send'); await d.page.click('#add-show'); await counts(d, 68); assert.equal(await d.$('library-sort').inputValue(), 'added'); await d.says('.hand-list li:first-child', 'Added from a text')
 })
 
 ui('what the user should know about hands from a text stands under the result, once for each kind, also for several files', { scene: 'library' }, async (d) => {
