@@ -131,10 +131,10 @@ function shelfOfHands(ctx) {
   } }
 }
 
-/** dir, keep: as library() of study-helpers.js has them, for a new start of the app. */
-function trainer(solver, { log = [], ...o } = {}) {
+/** dir, keep: as library() of study-helpers.js has them, for a new start of the app. wait, answer: see training.js. */
+function trainer(solver, { log = [], wait, answer, ...o } = {}) {
   const L = library(solver, { log, ...o }), { ctx } = L; ctx.parts.hands = has('hands.js') ? require(path.join(APP, 'hands.js')).create(ctx) : shelfOfHands(ctx)
-  const training = require('../../app/service/library/training.js').create(ctx); ctx.parts.training = training
+  const training = require('../../app/service/library/training.js').create(ctx, { wait, answer }); ctx.parts.training = training
   const call = async (name, body = {}) => { const [how, what] = name.split(' '), at = how + ' /api/library/' + what, out = await training.routes[at](how === 'GET' ? new URLSearchParams(body) : body); return JSON.parse(JSON.stringify(out)) }
   return { ...L, log, training, call, start: (scenario, questions, seed) => call('POST training/start', { scenario, questions, seed }), look: (id, question) => call('GET training', { id, ...(question ? { question } : {}) }),
     answer: (id, question, { type, amount }) => call('POST training/answer', { id, question, type, amount }), skip: (id, question) => call('POST training/skip', { id, question }), async close() { await training.close(); await L.close() } }
@@ -146,4 +146,30 @@ function moveOf({ here: { legal, pot, bb } }, x = 0) {
   return { type: 'raise', amount: x > 0.95 ? legal.maxRaiseTo : Math.min(legal.maxRaiseTo, Math.max(legal.minRaiseTo, Math.round(legal.minRaiseTo + (x - 0.7) * 4 * (pot + bb)))) }
 }
 
-module.exports = { APP, names, five, best, rank, suit, seen, dealt, worth, player, trainer, moveOf, has }
+/**
+ * Does a question keep what its scenario promises? Everything is read from what the page gets. Returns a sentence about what is wrong, or null.
+ * Everybody's chips at the beginning of the hand are what is left and what was paid.
+ */
+function broken({ situation: g, position, street, filters, styles }, { here, styles: known }) {
+  const at = here.players.map((x) => x.seat), dealer = here.players.find((x) => ['BTN', 'BTN/SB'].includes(x.position)).seat, order = at.map((_, i) => here.players[(at.indexOf(dealer) + i) % at.length]), chips = order.map((x) => (x.stack + x.total) / here.bb), names = seen(here)
+  if (here.status !== 'betting' || here.actor !== 0 || here.players.length !== g.players) return 'wrong table'
+  if (position !== 'any' && !position.includes(here.position)) return 'position ' + here.position
+  if (street !== 'any' && !street.includes(here.street)) return 'street ' + here.street
+  if (g.stacksBB ? chips.some((x, i) => Math.abs(x - g.stacksBB[i]) > 0.006) : chips.some((x) => x < g.depthBB[0] - 0.26 || x > g.depthBB[1] + 0.26) || (!g.mixed && new Set(chips).size > 1)) return 'stacks ' + chips
+  for (const [name, values] of Object.entries(filters)) if (!names[name].some((x) => values.includes(x))) return name + ' is ' + names[name] + ', not ' + values
+  const want = styles?.one ? null : here.players.flatMap((x) => x.seat && (styles?.all || styles?.[x.position]) ? [x.position + ' ' + (styles.all || styles[x.position])] : []), is = known.map((x) => x.position + ' ' + x.style)
+  if (want ? is.sort().join() !== want.sort().join() : is.length !== 1 || known[0].style !== styles.one || !known[0].seat) return 'ways of playing ' + is
+  return styles && !known.some((x) => !here.players.find((y) => y.seat === x.seat).folded) ? 'whoever plays in a known way has folded' : null
+}
+/** Goes through a training until it is over. move(question, n) gives the answer, null skips. Returns every reply with an open question, every reply to an answer, and the last view. */
+async function through(T, view, move = () => null) {
+  const views = [], replies = [], { id } = view.session
+  for (; view.state !== 'over'; view = await T.look(id)) {
+    if (view.state === 'searching') continue
+    if (view.state !== 'question') throw new Error(view.state + ': ' + view.text)
+    const m = move(view.question, views.push(view)), { question } = view.question; replies.push(m ? await T.answer(id, question, m) : await T.skip(id, question))
+  }
+  return { id, views, replies, end: view }
+}
+
+module.exports = { APP, names, five, best, rank, suit, seen, dealt, worth, player, trainer, moveOf, broken, through, has }

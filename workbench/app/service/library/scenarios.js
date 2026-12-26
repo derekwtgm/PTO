@@ -117,6 +117,7 @@ function check(x) {
   // the rest is checked as for every other situation, at one of the tables that will be dealt
   const { situation: s } = spot.play(tableOf({ ...out, position: 'any', street: 'any', filters: {} }, () => 0).spot)
   Object.assign(situation, { ante: s.ante, anteType: s.anteType, prizes: s.prizes, others: s.others })
+  if (filters.left?.every((y) => parseInt(y) > players)) no('With ' + players + ' players there are never so many in the hand. Choose more players, or fewer players in the hand.')
   const { streets, positions } = placesOf(out)
   if (!streets.length) no('These choices never come together. Before the flop there are no shared cards, no made hands and no draws, and after it the pot is never without calls or raises. Change the street, or take out some of the choices.')
   if (!positions.length) no('These choices never come together: the big blind is never the first one in a pot, only the blinds can be defended, and a way of playing is for another player, not for your own position. Choose other positions, or take out some of the choices.')

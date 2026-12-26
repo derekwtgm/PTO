@@ -69,13 +69,15 @@ function keyOf({ position, history, bb, situation: { stacks }, actor, cards, boa
 
 // ------------------------------------------------------------------ the part
 
-function create(ctx) {
+/** wait: how long a request waits for a question, answer: for a judgement (ms). */
+function create(ctx, { wait = LIMITS.wait, answer: patience = LIMITS.answer } = {}) {
   const { log = () => {}, parts: { study } } = ctx, scenarios = S.create(ctx)
   const sessions = ctx.store('training', { what: 'trainings', short: ({ id, name, kind, at, ended, questions, why }) => ({ id, name, kind, at, ended, questions, why }) })
   /** One entry for every question that was answered or skipped. What stands in memory is enough for the lists and for progress.js. */
   const answers = ctx.store('answers', { most: LIMITS.answers, what: 'answered questions', short: ({ id, session, question, at, facts, taken, judgement: { bb, cards, word, score, lossBB, evUnit } }) => ({ id, session, question, at, ...facts, cards, bb, type: taken?.type ?? null, amount: taken?.amount ?? 0, word, score, lossBB, evUnit }) })
   const progress = P.create(ctx, { answers })
-  const live = new Map(), starting = new Set(), running = new Set()      // live: the trainings that were used since the start of the app and are not over; starting: those that wait for their first question; running: what is being judged
+  // live: the trainings that were used since the start of the app and are not over; starting: those that wait for their first question; making: questions in work; running: answers in work
+  const live = new Map(), starting = new Set(), making = new Set(), running = new Set()
 
   // ------------------------------------------------------------------ making questions
 
@@ -122,8 +124,8 @@ function create(ctx) {
   /** Makes the next question of a training, and then the ones after it, until enough are ready. Returns what is being made now. */
   function go(t) {
     if (t.work || t.over || t.gone || t.ready.length >= AHEAD || t.done + t.ready.length >= t.questions) return t.work
-    const { signal } = t.stop = new AbortController(), made = find(t, t.done + t.ready.length + 1, signal).then((q) => { signal.throwIfAborted(); if (!q) t.over = true; else { t.ready.push(q); t.keys.add(q.key) } }).finally(() => { if (t.work === made) t.work = null })
-    made.then(() => go(t), (e) => { if (!isStop(e)) log('A question of a training could not be made: ' + (e?.stack || e)) })
+    const { signal } = t.stop = new AbortController(), made = find(t, t.done + t.ready.length + 1, signal).then((q) => { signal.throwIfAborted(); if (!q) t.over = true; else { t.ready.push(q); t.keys.add(q.key) } }).finally(() => { making.delete(made); if (t.work === made) t.work = null })
+    making.add(made); made.then(() => { go(t) }, (e) => { if (!isStop(e)) log('A question of a training could not be made: ' + (e?.stack || e)) })
     return t.work = made
   }
   /** Ends what is being made. What is ready stays, and go() can begin anew at once. */
@@ -178,14 +180,16 @@ function create(ctx) {
   }
 
   const SEARCHING = 'The solver is still looking for a situation that fits this scenario.', LAST = 'No other situation was found that fits this scenario and is new in this training.'
+  const nothing = ({ difficulty }) => no('nothing-found', 'The solver has played many hands and found ' + (difficulty === 'close' ? 'no close decision' : 'no situation') + ' that fits this scenario. Take out some of the filters.')
   /**
    * Where a training stands. state: "question" (question is there), "searching" (it takes longer; ask again), "stopped" (text says why there is no question; asking again tries it again), "over".
    * ms: how long a question may be waited for.
    */
-  async function view(id, ms = LIMITS.wait) {
+  async function view(id, ms = wait) {
     const t = use(id); let q = null, state = 'over', text = null
     if (t) {
       try { q = await open(t, ms); state = q ? 'question' : 'searching'; text = q ? null : SEARCHING } catch (e) { if (e.name !== 'UserError') throw e; state = 'stopped'; text = e.message }
+      if (state === 'searching' && t.over && !t.done) { forget(id); sessions.remove([id]); nothing(t.scenario) }
       if (state === 'searching' && (t.over || t.done >= t.questions) && !t.gone) finish(id, t.over ? LAST : null)
     }
     const record = sessions.get(id); if (!record) no('no-training', 'This training is not there any more.')
@@ -203,8 +207,8 @@ function create(ctx) {
       const again = old(); if (again) return again
       if (t.gone) no('ended', 'This training is over. Start a new one.')
       if (question !== t.done + 1) no('not-open', 'This is not the question that is open now. Reload the page and go on there.')
-      const end = performance.now() + LIMITS.answer, q = await open(t, LIMITS.answer); if (!q) no(...(t.over ? ['ended', LAST] : ['late', 'The solver is still looking for this question. Please try it again in a moment.']))
-      if (taken) spot.play({ ...q.situation, actions: [...q.situation.actions, taken] })      // says it when this is not possible
+      const end = performance.now() + patience, q = await open(t, patience); if (!q) no(...(t.over ? ['ended', LAST] : ['late', 'The solver is still looking for this question. Please try it again in a moment.']))
+      if (taken) try { spot.play({ ...q.situation, actions: [...q.situation.actions, taken] }) } catch (e) { throw e.name === 'UserError' ? new UserError(e.code, e.message.replace(/^Action \d+ is/, 'This is')) : e }
       const best = judging.bestOf(q.known.answer.choices), judged = await study.weigh(q.situation, taken ?? { type: best.type, amount: best.amount }, { known: q.known, hands: false, signal, ms: Math.max(1000, end - performance.now()) })
       // a question that was skipped has no judgement, only the values of all choices
       const judgement = taken ? judged : { ...judged, type: null, amount: 0, ev: null, word: null, sure: null, loss: null, noise: null, lossBB: null, lossPot: null, score: null, share: null, choices: judged.choices.map((x) => ({ ...x, chosen: false })),
@@ -236,12 +240,12 @@ function create(ctx) {
     ...scenarios.routes, ...progress.routes,
     /** { scenario (its id, or a scenario itself), questions (1 to 200, usually 20), seed? }. The same seed gives the same questions. Returns what GET training?id= gives. */
     'POST /api/library/training/start': async ({ scenario: wanted, questions: number = 20, seed }) => {
-      const scenario = scenarios.wanted(wanted), end = performance.now() + LIMITS.wait; seed ??= randomInt(1, 2 ** 31)
+      const scenario = scenarios.wanted(wanted), end = performance.now() + wait; seed ??= randomInt(1, 2 ** 31)
       if (!whole(number, 1, LIMITS.questions)) no('bad-number', 'Choose 1 to ' + LIMITS.questions + ' questions.'); if (!whole(seed, 0, Number.MAX_SAFE_INTEGER)) wrong()
       const record = { name: scenario.name || 'Own scenario', kind: scenario.kind, at: Date.now(), ended: null, questions: number, seed, scenario }, t = begin(record); let id
       first(t); starting.add(t)
       try {
-        if (!await open(t, LIMITS.wait) && t.over) no('nothing-found', 'The solver has played many hands and found ' + (scenario.difficulty === 'close' ? 'no close decision' : 'no situation') + ' that fits this scenario. Take out some of the filters.')
+        if (!await open(t, wait) && t.over) nothing(scenario)
         live.set(id = sessions.put(record), t)
       } catch (e) { t.gone = true; rest(t); throw e } finally { starting.delete(t) }      // nothing is kept of a training that cannot begin
       return view(id, end - performance.now())
@@ -276,10 +280,12 @@ function create(ctx) {
   }
 
   const stop = () => { for (const t of [...live.values(), ...starting]) rest(t); for (const x of running) x.abort() }
-  return { routes, scenarios, progress,
+  /** Waits until no question is being made any more. */
+  const idle = async () => { while (making.size) await Promise.allSettled(making) }
+  return { routes, scenarios, progress, idle,
     /** The emergency stop: no more questions are made until somebody asks for one. */
     halt: stop,
-    close() { stop(); return Promise.all([sessions.flush(), answers.flush()]) } }
+    async close() { stop(); await idle(); await Promise.all([sessions.flush(), answers.flush()]) } }
 }
 
 module.exports = { create, read, situationOf, keyOf, luck, LIMITS, CLOSE, AHEAD }
