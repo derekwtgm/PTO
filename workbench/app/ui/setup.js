@@ -1,6 +1,6 @@
 // The page "Play" before the start: all choices, what is wrong with them, saved settings and saved games.
 import { $, DASH, obj, arr, num, str, el, icon, put, attr, show, able, keyed, whole, plural, listed, moment, asking, comma, get, post, settle, press } from './kit.js'
-import { SOLVERS, OPPONENTS, adjusts, besides } from './opponents.js'
+import { SOLVERS, OPPONENTS, NEWEST, adjusts, besides } from './opponents.js'
 
 export const COUNTS = [1, 2, 4, 6, 8, 10]
 const STACKS = [10, 25, 50, 100, 200], SEATS = 8, MOST_LEVELS = 30, MOST_PLACES = 20, MOST_GROUPS = 10, FEW = 3
@@ -10,7 +10,7 @@ const TOP = { top2: 'two', top3: 'three', top4: 'four' }
 // The limits and the defaults are those of the app (service/config.js); a test compares them.
 export const LIMITS = { practice: [2.1, 10000], tournament: [10, 1000], cash: [5, 1000] }
 export const PRIZES = { winner: [100], top2: [65, 35], top3: [50, 30, 20], top4: [40, 30, 20, 10] }
-export const FALLBACK = { tables: 4, mode: 'practice', seats: 8, stackBB: 25, stacks: null, speed: 'normal', ante: 'each', levelHands: 8, levels: null, blinds: 'fixed', prizes: null, payouts: 'winner', straddle: false, rake: 0, rakeCap: 0, refill: 'broke', you: false, solver: '5.41', adapt: 'normal', adaptZ: 1.5, adaptLeast: 12, players: null, stage: null, seed: null }
+export const FALLBACK = { tables: 4, mode: 'practice', seats: 8, stackBB: 25, stacks: null, speed: 'normal', ante: 'each', levelHands: 8, levels: null, blinds: 'fixed', prizes: null, payouts: 'winner', straddle: false, rake: 0, rakeCap: 0, refill: 'broke', you: false, solver: NEWEST, adapt: 'normal', adaptZ: 1.5, adaptLeast: 12, players: null, stage: null, seed: null }
 /** The first levels of the ready-made plan: where an own plan begins. */
 const PLAN = [[50, 100, 10], [75, 150, 15], [100, 200, 25], [150, 300, 40], [200, 400, 50]].map(([sb, bb, ante]) => ({ sb, bb, ante, hands: 8 }))
 
@@ -88,7 +88,7 @@ function wrongStage({ stage }) {
   return arr(stage.others).flatMap((g, i) => !wholeIn(g.players, 1, 10000) ? [{ at: 'stage-players-' + (i + 1), text: 'Group ' + (i + 1) + ': please enter 1 to 10,000 players.' }] : between(g.stackBB, 0.1, 10000) ? [] : [{ at: 'stage-stack-' + (i + 1), text: 'Group ' + (i + 1) + ': please enter 0.1 to 10,000 BB.' }])
 }
 /** The older solvers know neither other tables nor so many prizes. */
-const olderPlays = (c) => { const who = c.players ? c.players.slice(c.you ? 1 : 0) : ['solver']; return who.some((x) => x !== '5.41' && x !== 'solver' && x in SOLVERS) || (c.solver !== '5.41' && (c.you || who.includes('solver'))) }
+const olderPlays = (c) => { const who = c.players ? c.players.slice(c.you ? 1 : 0) : ['solver']; return who.some((x) => x !== NEWEST && x !== 'solver' && x in SOLVERS) || (c.solver !== NEWEST && (c.you || who.includes('solver'))) }
 
 const inTournament = (c, k, ...values) => c.mode === 'tournament' && values.includes(c[k])
 /** Parts that only some games use. A part that is not used cannot be wrong: it then goes back to its default. */
@@ -113,7 +113,7 @@ export function checked(chosen) {
   if (c.mode !== 'practice') c.stage = null
   if (c.stage && !wrong.length) {
     if (c.stage.prizes.length > c.seats + c.stage.others.reduce((a, g) => a + g.players, 0)) wrong.push({ at: 'stage', text: 'There are more prizes than players. Enter fewer prizes or more players at other tables.' })
-    else if (olderPlays(c)) wrong.push({ at: 'stage', text: 'Only solver 5.41 can play at a stage of a larger tournament. Choose it for every seat that a solver plays.' })
+    else if (olderPlays(c)) wrong.push({ at: 'stage', text: 'Only solver ' + NEWEST + ' can play at a stage of a larger tournament. Choose it for every seat that a solver plays.' })
   }
   if (c.mode !== 'tournament' || wrong.length) return { config: c, wrong }
   if ((c.payouts === 'own' ? c.prizes : PRIZES[c.payouts]).length > c.seats) wrong.push({ at: 'prizes', text: 'There are more prizes than players. Choose fewer prizes or more players.' })

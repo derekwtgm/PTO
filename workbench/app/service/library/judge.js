@@ -6,7 +6,7 @@ const { PRIZE_POOL } = require('../config.js'), { inBlinds } = require('../decis
 
 const WORDS = Object.freeze(['best', 'fine', 'small', 'mistake', 'big'])
 const LIMITS = Object.freeze({ fine: [0.1, 0.01], small: [0.5, 0.04], mistake: [2, 0.12] })      // up to so many big blinds or this part of the pot, whichever is more
-const OFTEN = 250, SOMETIMES = 50        // per mille: the solver itself takes it so often
+const OFTEN = 250, SOMETIMES = 50        // per mille: the solver itself takes it so often. That makes a choice a matter of taste as long as it costs less than a mistake; above that its own calculation counts more
 const TITLE = Object.freeze({ best: 'Good', fine: 'Fine', small: 'Small mistake', mistake: 'Mistake', big: 'Big mistake' })
 const SURE = Object.freeze({ sure: 'The calculation is clear about this.', likely: 'This is likely, but not certain.' })
 const EPS = 1e-9
@@ -40,7 +40,7 @@ function judge({ answer, taken, bb, pot, rate = 1, most = Infinity, open = answe
   if (prize && !(rate > 0)) throw new RangeError('The value of a chip is missing')
   const per = prize ? rate : 1, best = bestOf(answer.choices), lost = Math.max(0, best.value - own.value), noise = noiseOf(answer, best, own, pot, per), chips = lost / per
   const upTo = ([blinds, part]) => chips <= Math.max(blinds * bb, part * pot) + EPS, share = own.share ?? null
-  const word = own === best || lost <= 2 * noise + EPS || share >= OFTEN ? 'best' : upTo(LIMITS.fine) || share >= SOMETIMES ? 'fine' : upTo(LIMITS.small) ? 'small' : upTo(LIMITS.mistake) ? 'mistake' : 'big'
+  const taste = upTo(LIMITS.small) ? share : 0, word = own === best || lost <= 2 * noise + EPS || taste >= OFTEN ? 'best' : upTo(LIMITS.fine) || taste >= SOMETIMES ? 'fine' : upTo(LIMITS.small) ? 'small' : upTo(LIMITS.mistake) ? 'mistake' : 'big'
   const sure = word === 'best' ? null : lost > 3 * noise ? 'sure' : 'likely', unit = prize ? PRIZE_POOL / 100 : bb
   return { word, sure, loss: lost / unit, noise: noise / unit, lossBB: chips / bb, lossPot: pot > 0 ? chips / pot : 0, score: word === 'best' ? 100 : 100 * (1 - Math.min(1, chips / (bb + 0.25 * pot))), best, taken: own, share,
     words: words({ word, sure, lost, noise, share, best: doing(best, bb, open), own: own === best, bb, prize, learned: answer.learned }) }
@@ -51,7 +51,7 @@ const doing = (x, bb, open) => x.type === 'raise' ? (open ? 'betting ' : 'raisin
 
 /** The judgement in a sentence or two, for somebody who has just begun. */
 function words({ word, sure, lost, noise, share, best, own, bb, prize, learned }) {
-  const often = share >= 10 ? ' The solver does the same in ' + Math.round(share / 10) + ' of 100 cases.' : '', doubt = learned === false ? ' The solver has never learned such a situation, so take this with care.' : ''
+  const often = share >= 10 ? ' The solver does the same in ' + Math.round(share / 10) + ' of 100 cases' + (['mistake', 'big'].includes(word) ? ', but its own calculation speaks against it here.' : '.') : '', doubt = learned === false ? ' The solver has never learned such a situation, so take this with care.' : ''
   if (word === 'best') return (own ? 'Good: no other choice is worth more.' : lost <= 2 * noise + EPS ? 'Good: the calculation sees no clear difference to ' + best + '.' : 'Good: ' + best + ' seems to be worth ' + amount(lost, bb, prize) + ' more, but the solver plays it both ways.') + often + doubt
   return TITLE[word] + ': ' + best + ' is worth about ' + amount(lost, bb, prize) + ' more.' + often + ' ' + SURE[sure] + doubt
 }

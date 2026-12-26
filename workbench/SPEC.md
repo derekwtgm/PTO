@@ -531,7 +531,8 @@ Loopback only (127.0.0.1), random port. `Host` must be `127.0.0.1:<port>` (or `l
 our own, every `/api/` request needs `Authorization: Bearer <token>` (constant-time compare). Bodies are JSON, at most
 16 KiB, under `/api/library/` 64 KiB, and for `/api/library/import` 8 MiB (a text of 4 MB can be twice as long as JSON).
 What is longer is answered with 413 `too-big`; under `/api/library/` the page may first send it to its end (up to eight times the limit), because a browser
-that is cut off while it is sending does not show the answer. Static files come from a fixed list. Headers on every answer: `Cache-Control: no-store`,
+that is cut off while it is sending does not show the answer. A large file for the user (`download.data` as an async generator) is made while it is sent,
+no faster than the page takes it; a fault after the first piece cuts the connection. Static files come from a fixed list. Headers on every answer: `Cache-Control: no-store`,
 `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, `Cross-Origin-Resource-Policy: same-origin`,
 `X-Frame-Options: DENY` and
 
@@ -720,6 +721,7 @@ Ways from part to part: `go('review', id)`, `go('review', { id, step })`, `go('r
 
 What is calculated stands in one line above all parts (`library.job`, `library.last` in the state) and can be cancelled there. The result is
 asked for by the number of the job (`GET /api/library/calculation?id=`) as soon as the state no longer shows that job as running.
-A file with hands that is too large for one request (4 MB) is cut by the page where a hand begins, and sent in parts one after the other.
+A file with hands is read piece by piece, cut where a hand begins, and sent in parts one after the other; a full library is a file of some 350 MB, and 2 GB are possible.
+The number of the newest solver stands in one place of the page, `NEWEST` in `opponents.js`; sentences in `index.html` take it from there (`<span data-newest>`).
 Without the library (`library` missing in the state, or `rev` 0) the page says so and asks for nothing.
 A question about a decision of a hand names the hand and the step; the service makes the situation from it, so that both cannot differ.

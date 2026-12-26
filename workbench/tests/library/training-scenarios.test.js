@@ -101,6 +101,9 @@ test('a decision of a hand becomes a scenario: the same table and the same point
   // every decision of many hands: the decision itself fits its scenario
   let n = 0; for (const { hand } of games('5.40', 6, 8)) for (let s = 0; s < hand.actions.length; s++) { const y = S.fromHand(hand, s), p = spot.play(spot.fromHand(hand, s)); assert.ok(S.fits(y.filters, S.factsOf(p))); assert.deepEqual([y.position === 'any' || y.position.includes(p.position), y.street], [true, [p.street]]); assert.equal(y.kind, p.situation.kind); n++ }
   assert.ok(n > 300, String(n))
+  // what a text does not say about its game is not counted here either, and that stands with it
+  const words = (o) => S.fromHand(story({ play: 'r250 f c k r300 c', ...o }), 4).text, usual = 'Situations like a decision of a hand in your library: the same table with other cards.'
+  assert.deepEqual([{}, { rules: { rakePercent: null } }, { kind: 'tournament' }].map(words), [usual, usual + ' The rake of this game is not known and was not counted.', usual + ' Counted in chips, because the prizes are not known.'])
 })
 
 test('the scenarios of the user: kept, changed, by name, deleted; those of the app stay', async () => {

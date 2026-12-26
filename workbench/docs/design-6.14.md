@@ -168,6 +168,7 @@ Everything that asks a solver outside a running game starts from one form, a *si
 ```
 
 `spot.js` checks it, plays it through `HandLedger` (so only legal steps are possible), knows what is legal at every step, names it in words, and writes the question for each version and mode. The rules of the game stand in the app's engine only once.
+A situation of a hand from a text can have one more field, `"unknown": ["rake"]` or `["prizes"]`: the text does not say how the rake was found, or what was played for. Nothing is counted for it then, and every answer (`notes`), a review, and a scenario made from such a hand say so. The field goes away by itself as soon as the rake or the prizes are filled in.
 
 ### 3.3 Marks (hand classification)
 
@@ -180,13 +181,13 @@ hero's part (opened, called, 3-bet, defended, folded); last street; heads-up or 
 |---|---|---|
 | GET `/api/library` | | `{ counts, tags, marks (for the filters, with numbers), limits }` |
 | GET `/api/library/hands` | `text= mark= tag= origin= kind= star= from= to= loss= sort= limit= offset=` (marks and tags several, separated by commas) | `{ total, hands: [{ id, title, playedAt, origin, kind, hero: {seat, position, cards, resultBB} , players, potBB, board, marks, tags, star, loss, text }] }` |
-| GET `/api/library/hand` | `id=` | `{ hand, frames, decisions: [{ step, seat, street, … legal actions }], review }` |
+| GET `/api/library/hand` | `id=` | `{ hand, frames, decisions: [{ step, seat, street, … legal actions }], review, notes? }`; `notes`: sentences about the hand, when its text can be meant in more than one way |
 | POST `/api/library/hand/keep` | `{ session, table, hand }` from the history | `{ id }` (the same hand twice: the same id) |
 | POST `/api/library/hand/change` | `{ id, title?, note?, tags?, star?, hero? }` | |
 | POST `/api/library/hand/delete` | `{ ids }` | `{ deleted }` |
-| POST `/api/library/import` | `{ text }` (up to 4 MB) | `{ added, same, skipped: [{ line, reason }], ids }` |
-| GET `/api/library/export` | `ids=` or the filters of the list, `form=json\|text\|csv` | a file |
-| POST `/api/library/review` | `{ ids, seat?: 'hero'\|'all', version?, against?: { seat: style \| range text } }` | `{ job }`, result in the hand |
+| POST `/api/library/import` | `{ text }` (up to 4 MB) | `{ added, same, skipped: [{ line, reason }], ids, notes?, over? }`; `over`: the rest was not read, and more of the same file is of no use (the library is full, or it is another kind of file); `notes`: `[{ about, text, hands, line }]`, what the user must know about hands that were read, once for each kind (`raises`, `zone`: the time zone, `order`: of a date) |
+| GET `/api/library/export` | `ids=` or the filters of the list, `form=json\|text\|csv` | a file, made while it is sent |
+| POST `/api/library/review` | `{ ids, seat?: 'hero'\|'all', version?, against?: { seat: style \| range text } }` | `{ job }`, result in the hand: one entry for each decision (section 3.5), sums, and `notes` about the whole review when there are any. A range in `against` counts at every decision of the hand, whatever the player did before; the page says so |
 | POST `/api/library/compare` | `{ spot }` or `{ id, step }` | `{ job }`, calculation with one column per version 5.39, 5.40, 5.41 |
 | POST `/api/library/answer` | `{ spot, version?, effort?, also? }` | the values and shares of one decision (up to 5 s) |
 | POST `/api/library/spot` | `{ spot }` or `{ id, step }` | the situation put in order, who is to act and what is allowed: `{ spot, here, taken, … }`; nothing is calculated |
@@ -206,11 +207,13 @@ For each decision of the seat the solver values all choices and the one that was
 
 | Word | When |
 |---|---|
-| `best` | it is the best choice, or `loss` is not larger than 2 x `noise`, or the solver itself takes it in at least 25 % of the cases |
-| `fine` | `loss` up to 0.1 BB or 1 % of the pot (whichever is larger), or the solver takes it in at least 5 % |
+| `best` | it is the best choice, or `loss` is not larger than 2 x `noise`, or the solver itself takes it in at least 25 % of the cases* |
+| `fine` | `loss` up to 0.1 BB or 1 % of the pot (whichever is larger), or the solver takes it in at least 5 %* |
 | `small` | up to 0.5 BB or 4 % of the pot |
 | `mistake` | up to 2 BB or 12 % of the pot |
 | `big` | more |
+
+\* Only up to the limit of `small`. What costs more than that and more than chance is a `mistake` or `big`, however often the solver takes it: its shares come partly from what it has learned long before, the loss from the calculation of this very hand.
 
 Score of a decision: `100 * (1 - min(1, loss / (1 BB + 25 % of the pot)))`, 100 for `best`. Score of a hand or a training session: the mean of its decisions. With prizes the same limits count in chips, converted with the value of a chip there.
 A word about certainty always stands beside it: `sure` (loss > 3 x noise), `likely` (> 2), else no mistake is claimed. A hand whose opponent cards are not known is judged by what the opponents can hold, never by what they turned out to have.

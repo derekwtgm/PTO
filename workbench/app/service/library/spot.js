@@ -8,6 +8,8 @@ const questions = require('./questions.js')
 const { STYLES, COMBOS, OLD_CHIPS } = questions
 const RANKS = '23456789TJQKA', SUITS = 'cdhs'
 const ANTES = Object.freeze(['none', 'each', 'big'])
+/** What a text does not say about its game, so that nothing can count it. The words stand in "unknown" of a situation, and every answer to it tells the sentence. */
+const UNKNOWN = Object.freeze({ rake: 'The rake of this game is not known and was not counted.', prizes: 'Counted in chips, because the prizes are not known.' })
 const LIMITS = Object.freeze({ bb: 10000000, chips: 1e9, steps: 400, prizes: 300, others: 10, players: 100000 })
 
 const isInt = Number.isSafeInteger
@@ -67,6 +69,9 @@ function check(s) {
   if (kind === 'cash' && prizes) no('A cash game has no prizes. Choose a tournament, or take the prizes out.')
   if (others && !prizes) no('Players at other tables matter only when there are prizes. Fill in the prizes too, or take the other tables out.')
 
+  // it goes along only as long as nobody has filled it in
+  const open = { rake: kind === 'cash' && !rakePercent, prizes: kind === 'tournament' && !prizes }, unknown = Object.keys(UNKNOWN).filter((x) => open[x] && Array.isArray(s.unknown) && s.unknown.includes(x))
+
   const own = cardsIn(s.cards, 'Your cards'), board = cardsIn(s.board, 'The cards of the board')
   if (own.length !== 0 && own.length !== 2) no('A player holds two cards.')
   if (![0, 3, 4, 5].includes(board.length)) no('The board has three cards on the flop, four on the turn and five on the river.')
@@ -86,7 +91,7 @@ function check(s) {
   for (const word of Object.values(styles)) if (!Object.hasOwn(STYLES, word)) no('There is no way of playing called "' + word.slice(0, 20) + '".')
   either(Object.keys(ranges).length, Object.keys(styles).length)
 
-  return { kind, sb, bb, ante: anteType === 'none' ? 0 : ante, anteType: ante ? anteType : 'none', straddle, rakePercent, rakeCapBB, prizes, others, dealer, stacks, hero, cards: own.length ? own.map(nameOf).join('') : null, board: board.map(nameOf).join(''), actions: steps, ranges, styles }
+  return { kind, sb, bb, ante: anteType === 'none' ? 0 : ante, anteType: ante ? anteType : 'none', straddle, rakePercent, rakeCapBB, prizes, others, dealer, stacks, hero, cards: own.length ? own.map(nameOf).join('') : null, board: board.map(nameOf).join(''), actions: steps, ranges, styles, ...(unknown.length ? { unknown } : {}) }
 }
 
 /** An action in words: "raises to 2.5 BB". open: nobody has bet on this street after the flop yet. */
@@ -144,6 +149,7 @@ function weightsOf(text, who) {
 /**
  * The situation of a hand of the library (design 3.1) before its action number step (0 is the first one). seat: whose decision is looked at; without it, that of the player who
  * acted there. Only what this player could know goes in: his own cards, and of the board what was on the table. What the others turned out to have never does.
+ * A hand of the simulator without prizes was played for the first place, one from a text without them does not say what it was played for.
  */
 function fromHand(hand, step, seat) {
   const { players = [], actions = [], rules = {} } = hand, stacks = new Array(SEATS).fill(0)
@@ -152,10 +158,14 @@ function fromHand(hand, step, seat) {
   for (const p of players) stacks[p.seat] = p.before
   const hero = seat ?? actions[step]?.seat ?? null, own = players.find((p) => p.seat === hero)?.cards, prizes = rules?.prizes ?? null
   const s = { kind: prizes ? 'tournament' : hand.kind || 'cash', sb: hand.sb, bb: hand.bb, ante: hand.anteType === 'none' ? 0 : hand.ante, anteType: hand.anteType, straddle: rules?.straddle ?? hand.straddle ?? 0, rakePercent: rules?.rakePercent || 0, rakeCapBB: rules?.rakeCapBB || 0,
-    prizes, others: prizes ? rules?.others ?? null : null, dealer: hand.dealer, stacks, hero, cards: own && own.length === 2 ? own : null, board: hand.board || [], actions: actions.slice(0, step).map((a) => ({ type: a.type, amount: a.type === 'raise' ? a.amount : 0 })) }
+    prizes, others: prizes ? rules?.others ?? null : null, dealer: hand.dealer, stacks, hero, cards: own && own.length === 2 ? own : null, board: hand.board || [], actions: actions.slice(0, step).map((a) => ({ type: a.type, amount: a.type === 'raise' ? a.amount : 0 })),
+    unknown: [...(rules?.rakePercent === null ? ['rake'] : []), ...(hand.origin === 'import' ? ['prizes'] : [])] }
   const at = play(s)
   return { ...at.situation, board: at.board.map(nameOf).join('') }
 }
+
+/** What is not known about the game of a situation, in sentences. */
+const untold = (situation) => (situation.unknown || []).map((x) => UNKNOWN[x])
 
 /** The player to act must be the one who is asked about, and everything he needs to know must be there. */
 function ready(p, cards) {
@@ -169,9 +179,9 @@ function ready(p, cards) {
   return p
 }
 
-/** What an older version does not know of this situation, as sentences for the user. Its answer is then one to a simpler question. */
+/** What nobody knows of this situation, and what an older version does not know of it, as sentences for the user. Its answer is then one to a simpler question. */
 function gaps(p, version) {
-  const out = []
+  const out = untold(p.situation)
   if (version === '5.41') return out
   if (p.prizes && p.others) out.push(version + ' does not know other tables. It counts chips here, not prizes.')
   if (Object.keys(p.ranges).length) out.push(version + ' does not use the hands you gave the others.')
@@ -203,4 +213,4 @@ function question(situation, { version = '5.41', seat, against = null, want = nu
   return { ...questions.live(p, { ...o, version }), at: p, missing }
 }
 
-module.exports = { check, play, question, fromHand, ready, useRanges, either, cardsIn, nameOf, told, LIMITS, STYLES }
+module.exports = { check, play, question, fromHand, untold, ready, useRanges, either, cardsIn, nameOf, told, LIMITS, STYLES }

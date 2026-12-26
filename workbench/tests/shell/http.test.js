@@ -18,7 +18,13 @@ const dashboard = new Dashboard({ token, dir: ui, log: (t) => logged.push(t), st
   'POST /api/later': async () => { await wait(20); throw new UserError('late', 'Still not.') },
   'GET /api/list': (query) => ({ table: query.get('table') }),
   'GET /api/file': () => ({ download: { name: 'x.csv', type: 'text/csv; charset=utf-8', data: 'a,ä' } }),
+  'GET /api/pieces': (query) => ({ download: { name: 'x.json', type: 'application/json; charset=utf-8', data: pieces(Number(query.get('n')), Number(query.get('size')), Number(query.get('wrong') ?? -1), query.get('told')) } }),
 } })
+const made = { pieces: 0, over: 0 }
+/** So many pieces of a file, each with its number and as many letters of two bytes as wanted. At the piece "wrong" something goes wrong: told, or a fault of the program. */
+async function* pieces(n, size, wrong, told) {
+  try { for (let i = 0; i < n; i++) { if (i === wrong) throw told ? new UserError('not-read', told) : new Error('inner detail'); made.pieces++; await null; yield i + ' ' + 'ä'.repeat(size) + '\n' } } finally { made.over++ }
+}
 let port
 test.before(async () => { port = await dashboard.listen(0) })
 test.after(() => dashboard.close())
@@ -177,6 +183,18 @@ test('queries and downloads', async () => {
   assert.equal((await call('/api/list?table=3&x=1')).json.table, '3'); assert.equal((await call('/api/list')).json.table, null)
   const r = await call('/api/file')
   assert.equal(r.text, 'a,ä'); assert.equal(r.headers['content-disposition'], 'attachment; filename="x.csv"'); assert.equal(r.headers['content-length'], '4'); proper(r, 'download')
+})
+
+test('a file that is made while it is sent: whole and in its order, no faster than it is taken, and never half of it as a whole one', async () => {
+  const text = Array.from({ length: 300 }, (_, i) => i + ' ' + 'ä'.repeat(20000) + '\n').join(''), r = await call('/api/pieces?n=300&size=20000'); assert.equal(r.text, text); assert.equal(r.status, 200); assert.equal(r.headers['content-disposition'], 'attachment; filename="x.json"'); assert.equal(r.headers['content-type'], 'application/json; charset=utf-8'); proper(r, 'pieces'); assert.deepEqual(made, { pieces: 300, over: 1 })
+  // what goes wrong before the first piece is told; later the connection is cut, and the reason is in the log
+  const log = logged.length, refused = await call('/api/pieces?n=9&size=9&wrong=0&told=Not%20now.'); assert.deepEqual([refused.status, refused.json], [409, { ok: false, code: 'not-read', message: 'Not now.' }]); proper(refused, 'refused'); assert.equal(logged.length, log)
+  const broken = await call('/api/pieces?n=9&size=9&wrong=0'); assert.equal(broken.status, 500); assert.ok(!broken.text.includes('detail')); assert.match(logged.at(-1), /inner detail/)
+  await assert.rejects(call('/api/pieces?n=9&size=9&wrong=5'), /aborted|hang up|ECONNRESET/); assert.match(logged.at(-1), /^The file of \/api\/pieces could not be made to its end: Error: inner detail/); assert.equal(made.over, 4)
+  // a page that takes nothing: only little is made in advance, and nothing any more when the page is gone
+  const before = made.pieces, socket = net.connect(port, '127.0.0.1'); socket.on('error', () => {}); socket.pause(); socket.write('GET /api/pieces?n=5000&size=50000 HTTP/1.1\r\nHost: 127.0.0.1:' + port + '\r\nAuthorization: Bearer ' + token + '\r\n\r\n')
+  let had = -1; while (made.pieces !== had || had === before) { had = made.pieces; await wait(200) } assert.ok(had - before < 500, had - before + ' of 5000 pieces were made in advance'); const over = made.over; socket.destroy(); for (let i = 0; i < 100 && made.over === over; i++) await wait(20)
+  assert.equal(made.over, over + 1); assert.ok(made.pieces - had <= 1); assert.equal((await call('/api/state')).status, 200)
 })
 
 test('listens only on this PC and survives many connections', async () => {
