@@ -246,7 +246,7 @@ function createNotes({ tell, online, renew, gone }) {
   /** The rules of the hand come into the fields when they are others than before; what is just being typed stays. */
   function fill(fresh) {
     const r = obj(hand.rules), cup = hand.kind === 'tournament', key = JSON.stringify([hand.kind, r]); show(paid, hand.origin === 'import'); show(prizes, cup); show(rakes, !cup); put(title2, cup ? 'Prizes' : 'Rake'); if (fresh) { say(''); put(done, '') } if (!fresh && key === filled) return; filled = key
-    put(why, (cup ? 'Texts of hands do not say the prizes. Fill them in, and the solver counts them, not only chips.' : 'Texts of hands do not say how much is taken from each pot. Fill it in, and the solver counts it.') + ' A review that did not count this is gone then.')
+    put(why, (cup ? 'Texts of hands do not say the prizes. Fill them in, and the solver counts them, not only chips.' : 'Texts of hands do not say how many percent are taken from each pot. Fill it in, and the solver counts it.') + ' A review that did not count this is gone then.')
     own.prizes.value = prizeText(r.prizes); own.others.value = groupText(r.others); rake.value = num(r.rakePercent) ?? ''; cap.value = num(r.rakeCapBB) || ''; look()
   }
   const list = el('dl', { class: 'facts' }, ['Played', 'Game', 'Prizes', 'Rake', 'Comes from', 'Added', 'Result', 'Marks'].map(fact)), people = el('ul', { class: 'people', 'aria-label': 'The players' }), reveal = el('input', { type: 'checkbox', id: 'note-names', role: 'switch', onchange: () => { open = reveal.checked; draw() } }), named = el('label', { class: 'switch' }, reveal, el('i'), el('span', {}, 'Show the names of the players'))
