@@ -32,7 +32,7 @@ const KNOWN = [
   ['5.39', '5 0 5 100 0 0 1 32 36 40 44 48 1000 0 10 0 900 100 110 0 ' + new Array(6).fill('0 0 10 1').join(' ') + ' 0 ' + NO_PRIZE + ' ' + FLAT, (x) => x.exact === true && x.type === 'call' && Math.abs(x.continueEV - 40) < 1e-9],
 ]
 
-/** The check sum of a file, read piece by piece: what a version has learned can have 250 MB. */
+/** The check sum of a file, read piece by piece: what a version has learned can have more than 300 MB. */
 const sha256Of = (file) => new Promise((resolve, reject) => {
   const hash = createHash('sha256')
   fs.createReadStream(file, { highWaterMark: 1024 * 1024 }).on('error', reject).on('data', (d) => hash.update(d)).on('end', () => resolve(hash.digest('hex')))

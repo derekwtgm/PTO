@@ -234,6 +234,10 @@ describe('solver 5.41 from the inside', { concurrency: 2 }, () => {
   test('with other random cards the values differ as much as their errors say, also when the hands of the others hardly fit together', { ...needs, timeout: 600000 }, () => {
     const x = of('errors', DATA, '80'); assert.deepEqual(x.ways.map((w) => w.oneAfterTheOther), [false, true, true], JSON.stringify(x)); for (const w of x.ways) assert.ok(w.choices > 4 && w.ratio > .8 && w.ratio < 1.2 && w.most < 1.5, JSON.stringify(x))
   })
+  // Found in a review: the calculation tries three ways to play on and takes the best one from the same cards. It told the error of that one alone, so a choice looked clearly worse only because the other ways had had bad luck.
+  test('when an answer says that a choice is clearly behind, it is', { ...needs, timeout: 900000 }, () => {
+    const x = of('doubts', DATA, '160', '8', '1'), { told } = x; assert.ok(x.hands > 140 && told.pairs > 4000, JSON.stringify(x)); assert.ok(told.spread < 1.15 && told.beyond2 < .07 && told.beyond3 < .01, JSON.stringify(x)); assert.ok(told.clear.claims > 300 && told.clear.wrong < .01, JSON.stringify(x))
+  })
   test('nothing is read or written beside its place: random hands, rivers and very long betting in a memory-checked build', { ...needs, timeout: 900000 }, () => {
     const out = path.join(dir, 'checked'), c = spawnSync('g++', ['-std=c++20', '-O1', '-g', '-march=x86-64-v2', '-fsanitize=address,undefined', '-fno-sanitize-recover=all', path.join(__dirname, 'check541.cpp'), '-o', out, '-lpthread'], { encoding: 'utf8' }); assert.equal(c.status, 0, c.stderr)
     for (const a of [['play', DATA, '6'], ['long', DATA], ['clashes', DATA, '2000']]) { const r = spawnSync(out, a, { encoding: 'utf8', timeout: 600000 }); assert.equal(r.status, 0, a[0] + ': ' + r.stderr.slice(0, 2000)) }

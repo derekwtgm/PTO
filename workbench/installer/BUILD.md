@@ -127,7 +127,7 @@ node tools/strategy.js unpack strategy/live540 <inputs>/windows/live540.dat
 ```
 
 `.github/workflows/m614-windows.yml` of the repository does the same on a computer of GitHub and then tests the release on Windows
-Server 2022 and 2025: Setup, the app with ten tables, repair and uninstallation, the portable ZIP, a scan with Microsoft Defender,
+Server 2025 (2022 can be chosen in the request, but no round has used it): Setup, the app with ten tables, repair and uninstallation, the portable ZIP, a scan with Microsoft Defender,
 and the long run. `tests/windows/run.js`, `long.js` and `read.js` explain in their first lines how it is started and read.
 `tests/windows/in-wine.sh` runs the same test programs in Wine first; that proves the test programs, not Windows.
 

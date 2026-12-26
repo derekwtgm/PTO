@@ -12,12 +12,12 @@ No real money and no other people. If you only want to use the app, you need the
 | `app/service` | Tables, solver connection, history, saved games, replay, self-checks, local web server; `library` holds the study library, `platforms` the bot interface |
 | `app/ui` | The dashboard |
 | `solver` | The live solvers 5.41 (`README.md`) and 5.40 (`README-5.40.md`): what is added to the source of 5.39, and how their strategies were learned |
-| `strategy` | The learned strategy of 5.41 in compressed parts, so that the repository holds everything a build needs; `tools/strategy.js` puts them together again |
+| `strategy` | The learned strategy of 5.41 in compressed parts, so that the repository holds everything a build needs; `tools/strategy.js` puts them together again. Only in the Git repository, not in the source package |
 | `launcher` | `EightMax Workbench.exe`: starts the service, checks and repairs the files, emergency stop key |
 | `installer` | The Setup program, `READ ME FIRST.txt` and the build guide |
 | `tools` | `build.sh` makes every file of a release |
 | `tests` | `record.js` runs everything and keeps the results. In the source package four PowerShell scripts for Windows are here as text, with `.txt` added to their names; chapter 6 of `docs/BUILD.md` names them and says how to use them |
-| `docs` | Manual and reports, with the scripts that print them, the plan and the records of this milestone (`design-6.14.md`, `records`), `bot-platforms.md`, and `BUILD.md` in the source package |
+| `docs` | The manual with the script that prints it, the reports with theirs (`report`, only in the Git repository), the plan and the records of this milestone (`design-6.14.md`, `records`), `bot-platforms.md`, and `BUILD.md` in the source package |
 
 The app needs no package from the internet: `app` uses only Node.js, `launcher` only Windows itself.
 

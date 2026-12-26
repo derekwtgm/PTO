@@ -242,7 +242,7 @@
     <li>It puts similar hands and similar situations together. Small differences get lost there.</li>
     <li>With three or more players after the flop, its picture of the game is coarser than with two.</li>
     <li>It has learned with a few amounts only. Another amount counts like the most similar ones.</li>
-    <li>It can only estimate how others answer a raise that it hardly ever makes itself, and such a number can be too high. So it leaves most of these raises out.</li>
+    <li>It can only estimate how others answer a raise that it hardly ever makes itself, and such a number can be too high. So after a bet on flop, turn or river it lists a raise only when it has learned to raise there with this hand in at least one of five cases. That is why you will often see only Fold and Call. In the study library you can ask for any raise.</li>
     <li>It expects everybody to play like itself, until their hands show something else (<a href="#players"></a>). Until then its numbers can be far off against an unusual player.</li>
     <li>Most numbers come from cards dealt by chance. So each has a <b>chance error</b>, shown as a thin line or with the sign ±. If two lines mostly cover each other, nobody can tell which choice is better.</li>
   </ul>
@@ -391,7 +391,7 @@
     <li>Enough decisions of the kind have been seen.</li>
     <li>The difference is large enough. The solver puts a part of it down to chance, and only the rest counts.</li>
   </ol>
-  <p>Two of the practice opponents, By heart and Timid, play much like the solver itself. So it hardly ever adjusts to them. With "Normal" and six players it notices a Caller after about six hands, and Wild after about fifteen.</p>
+  <p>Two of the practice opponents play much like the solver itself: By heart exactly like it, and Timid gives up half as often again. The solver often does not notice Timid within 300 hands. With "Normal" and six players it notices a Caller after about six hands, and Wild after about fifteen.</p>
   <p>The solver can still be wrong. "87% sure" means: of 100 players who play just like the solver itself, at most 13 would ever look so different, only by chance. With "Careful" it is about 1 of 100, with "Quick" up to 45.</p>
   <p>It never changes its play in the middle of a hand. What it knows is saved with the game and stays for the next tournament at this table. In a new game it begins with nothing.</p>
   <h3 class="new-page">What the solver knows about the players</h3>
@@ -488,8 +488,8 @@
   <h3>How a hand comes into the library</h3>
   <ul>
     <li><b>From the simulator.</b> Open the hand in the replay (<a href="#history"></a>) and press <b>Keep in the library</b>.</li>
-    <li><b>From another program.</b> Many poker programs save finished hands as text. Press <b>Add hands</b>, then paste the text or choose the files.</li>
-    <li><b>From a file of this app.</b> <b>Add hands</b> also reads the files that <b>Everything (JSON)</b> saves, here and on the page History, up to about 400 hands of the History at once. It reads the hands that Workbench 6.4 to 6.6 had recorded, too.</li>
+    <li><b>From another program.</b> Many poker programs save finished hands as text. Press <b>Add hands</b>, then paste the text or choose the files. This was never tried with a real file of another program. What the app does not understand it leaves out, and it names the line.</li>
+    <li><b>From a file of this app.</b> <b>Add hands</b> also reads the files that <b>Everything (JSON)</b> saves, here and on the page History, up to about 400 hands of the History at once. It reads the hands that Workbench 6.4 to 6.6 had recorded, too, but no other study files of older versions.</li>
     <li><b>From a training.</b> Press <b>Keep this hand</b> after a question.</li>
   </ul>
   <div class="beside wide">
@@ -571,7 +571,7 @@
     <li><b>What it does by heart</b> in at least 10 of 100 cases counts as a small mistake at most. The app then says how often, and how much of the loss it counts. This does not hold when the solver knows more about the others (see below).</li>
     <li><b>In all other cases</b> only the cost counts.</li>
   </ul>
-  <p>The app calls something a mistake only if the difference is clearly larger than chance. Behind the word it says how sure that is: "The calculation is clear about this, as long as the others play as it assumes", or "This is likely, but not certain". If it says that the solver has never learned such a situation, or never makes such a raise itself, take the word with care.</p>
+  <p>The app calls something a mistake only if the difference is more than twice the chance error. Behind the word it says how sure that is: "The calculation is clear about this, as long as the others play as it assumes", or "This is likely, but not certain". If it says that the solver has never learned such a situation, or never makes such a raise itself, take the word with care.</p>
   <p>Every decision also gets a <b>score</b>. 100 means that nothing else was clearly better. 0 means that the decision has cost one big blind and a quarter of the pot, or more.</p>
   <h3>Telling the solver more about the others</h3>
   <p>The solver supposes that everybody plays like itself. In a hand that you have played here yourself, it also counts what it had noticed about the others by then. If you know better, open <b>Give the others hands or a way of playing</b> before you review:</p>
@@ -878,7 +878,7 @@
   <p><b>Update:</b> run the new Setup program. It replaces the old version and keeps your settings, saved games, history and library.</p>
   <p><b>Remove:</b> open Windows Settings, then Apps, find EightMax Workbench and choose Uninstall. Your things stay on the PC. If you tick <b>Also delete my settings, saved games, study library, history, reports and logs</b>, all of that is deleted for good, also your hands with their notes and reviews, your ranges and your training. Studies saved in Solver study stay in <b>Documents\EightMax</b>. If something is left in the folder afterwards, the last page names the folder and says why.</p>
   <p>To remove the portable version, close the app and delete its folder. What it has saved is in <b>%LOCALAPPDATA%\EightMax Workbench</b>. You can delete that folder too.</p>
-  <p><b>Older versions:</b> this app does not touch the folders of earlier Workbench versions. You can keep them side by side.</p>
+  <p><b>Older versions:</b> Setup replaces a version that was installed before. Folders that you have unpacked yourself, from a portable ZIP or from a version before 6.12, stay as they are.</p>
   <h3>Comparing the fingerprint of a download</h3>
   <p>The file SHA256SUMS.txt lists a fingerprint for every file of this version. To see the fingerprint of the file you have, open the folder with the file, type <code>cmd</code> into the address bar, press Enter, and enter:</p>
   <pre>certutil -hashfile EightMax-Workbench-0.37.0-M6.14-Setup.exe SHA256</pre>
@@ -900,7 +900,7 @@
     <dt>Fold, check, call</dt><dd>Give up the hand; stay in without paying; pay as much as the highest bet.</dd>
     <dt>Hand</dt><dd>The two cards of a player. Also: everything from dealing the cards to the end of the betting.</dd>
     <dt>Limp</dt><dd>Before the flop: only call the big blind instead of raising.</dd>
-    <dt>Position</dt><dd>Where a player sits, seen from the dealer button. It says who acts when. Before the flop UTG acts first, then UTG+1, MP, HJ, CO, BTN (the dealer button), SB and BB. After the flop SB is first and BTN is last.</dd>
+    <dt>Position</dt><dd>Where a player sits, seen from the dealer button. It says who acts when. Before the flop UTG acts first, then UTG+1, MP, HJ, CO, BTN (the dealer button), SB and BB. After the flop SB is first and BTN is last. With two players the dealer button is also the small blind (BTN/SB): it acts first before the flop and last after it.</dd>
     <dt>Pot, stack</dt><dd>The pot is what can be won in this hand. The stack is what a player still has.</dd>
     <dt>Preflop, flop, turn, river</dt><dd>The four rounds of betting: before the shared cards, after the first three, after the fourth, and after the fifth. Each of them is also called a <b>street</b>.</dd>
     <dt>Rake</dt><dd>What is taken out of a pot, as a card room does it for its costs.</dd>

@@ -16,7 +16,7 @@
 //   check541 unlearned <live541.dat> <hands> situations that were never learned: a check that costs nothing must say nothing about the hand
 //   check541 errors <live541.dat> <seeds>   the same question with other random cards: do the values differ as much as the errors say, also when the hands of the others are drawn one after the other
 //   check541 doubts <live541.dat> <hands> <seeds> <effort>   ordinary decisions, each with many other random cards of the calculation: when an answer says that a choice is clearly behind, is it?
-//   check541 aces <live541.dat> <hands>     raise wars before the flop between players who act at random: how often does the learned strategy fold aces, which is always a mistake when only chips count
+//   check541 aces <live541.dat> <hands>     raise wars before the flop between players who act at random: how often does the learned strategy fold aces, which is a mistake against such players when only chips count
 //   check541 sizes <live541.dat> <bb> ...    raises of every size before the flop: all 169 hands in the big blind, as at the table. The larger the raise, the more is folded; no all-in for more than three pots that was never learned; nothing that loses for sure
 //   check541 bettors <live541.dat>          somebody whose raises are smaller or larger than usual: his all-in stays an all-in, the rest changes its size and nothing else
 #include <cstdio>
@@ -379,8 +379,8 @@ static int unlearned(const char* file, int hands) {
   std::printf("{\"unlearned\":%ld,\"withoutPrice\":%ld,\"wrong\":%ld,\"withPrice\":%ld}\n", unmet, frees, wrong, priced); return 0;
 }
 
-/** Players who raise, call and fold at random, also in tiny steps and all-in at once. When only chips count, folding aces to a bet before the flop is a proven mistake: an all-in with them wins chips on average, whatever the others hold and
- *  however many of them call (with seven callers they still win more than a third of the pots and get eight stacks for one). With prize money that is not proven, so it is only counted. By the number of raises so far: 1, 2, 3, 4, more. */
+/** Players who raise, call and fold at random, also in tiny steps and all-in at once. Against them, folding aces to a bet before the flop is a mistake when only chips count: an all-in wins chips on average, also when all of them call (with seven
+ *  callers aces still win more than a third of the pots and get eight stacks for one). Against hands that happen to fit together it can lose. With prize money folding can be right, so it is only counted. By the number of raises so far: 1, 2, 3, 4, more. */
 static int aces(const char* file, int hands) {
   Policy policy; if (!policy.open(file)) { std::fprintf(stderr, "no strategy\n"); return 2; } Rng r(9); constexpr int KINDS_ = 5; struct Sum { long n = 0, clear = 0; double fold = 0, most = 0; } by[2][KINDS_]; long unmet = 0, asked_ = 0;
   const uint8_t form[3] = {}; const int pair = T.pre[T.combo[cardOf("As")][cardOf("Ah")]];
