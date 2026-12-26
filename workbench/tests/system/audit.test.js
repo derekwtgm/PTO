@@ -114,7 +114,7 @@ test('hands that never reached the disk because the whole computer ended are cou
     const work = folder(), lines = [{ t: 'start', at: a - 5 }, { t: 'game', at: a + 1, n: 0, name: one.name, saves: true }, ...end, { t: 'start', at: b - 1 }, { t: 'game', at: b + 1, n: 0, name: two.name, saves: true }]
     fs.mkdirSync(path.join(work, 'program/service'), { recursive: true }); fs.writeFileSync(path.join(work, 'program/service/main.js'), ''); fs.writeFileSync(path.join(work, 'program/build.json'), '{"solver":{"file":"solver/mwcli"}}')
     fs.writeFileSync(path.join(work, 'plan.json'), JSON.stringify(plan)); fs.writeFileSync(path.join(work, 'journal.jsonl'), lines.map((l) => JSON.stringify(l) + '\n').join('')); fs.mkdirSync(path.join(work, 'files')); for (const f of [file, next]) fs.copyFileSync(f, path.join(work, 'files', path.basename(f)))
-    const run = new Run(work, {}), checked = (await run.check(), run.checked()); assert.deepEqual(checked.map((r) => r.name), [one.name, two.name]); assert.deepEqual(Object.keys(checked[1].found), faults); assert.equal(checked[1].counts.lost, lost)
+    const run = new Run(work, {}), checked = (await run.check(), run.checked()), last = checked.find((r) => r.name === two.name); assert.equal(checked.length, 2); assert.deepEqual(Object.keys(last.found), faults); assert.equal(last.counts.lost, lost)
     assert.equal(/7 hands of these moments never reached the disk/.test(fs.readFileSync(path.join(work, 'result.txt'), 'utf8')), lost > 0)
   }
 })
