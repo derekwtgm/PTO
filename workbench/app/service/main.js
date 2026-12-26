@@ -345,7 +345,7 @@ async function run(o) {
   service = {
     halt, close,
     /** After a crash: ends the other programs and saves what can be saved. */
-    abandon() { study.stop(); graphics.stop(); monitor.stop(); return Promise.allSettled([saves.flush(), history.flush(), platformHistory.flush(), settings.flush(), library.close()]) },
+    abandon() { study.stop(); monitor.stop(); return Promise.allSettled([saves.flush(), history.flush(), platformHistory.flush(), settings.flush(), library.close()]) },
     files(result) {
       const news = result.state === 'done' && !(files && files.state === 'done' && files.at === result.at)
       files = result; changed()

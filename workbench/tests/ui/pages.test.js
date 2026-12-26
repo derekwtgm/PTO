@@ -315,6 +315,7 @@ ui('Does the graphics card help? The button is off with the reason beside it whe
   await d.tab('platform'); await d.page.fill('#pf-key', 'op-0123456789-abcdefgh'); assert.equal(await d.$('pf-connect').isDisabled(), true); assert.equal(await d.text('#pf-why'), RUNNING); await d.clean('Bot platforms while the comparison runs')
   await d.tab('play'); assert.equal(await d.text('#setup-what'), RUNNING); assert.deepEqual([await d.$('do-start').isDisabled(), await d.$('setup-start').isDisabled()], [true, true]); await d.clean('Play while the comparison runs')
   await d.tab('study'); await d.page.click('#st-start'); await d.says('#notes', RUNNING); assert.equal(d.f.study.status, 'off'); await d.clean('Solver study while the comparison runs')
+  await d.page.waitForTimeout(1100); d.f.endComparison(COMPARISON.stopped); d.f.push(); await d.page.waitForFunction(() => !document.querySelector('#notes .message'))      // the refusal is out of date now
   await d.scene('paused', { tables: 2 }); assert.equal(await d.$('do-resume').isDisabled(), false); d.f.graphics = graphics; d.f.push(); await d.drawn(); assert.equal(await d.$('do-resume').isDisabled(), true); await d.says('#notes', RUNNING); assert.equal(await d.page.locator('#notes button', { hasText: 'Resume' }).isDisabled(), true); await d.clean('paused tables while the comparison runs')
   await d.scene('idle'); await d.tab('repair'); for (const id of ['pc-quick', 'pc-long', 'pc-hours', 'gc-run']) assert.equal(await d.$(id).isDisabled(), false, id)
 })
