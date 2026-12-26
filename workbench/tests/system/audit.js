@@ -378,6 +378,7 @@ class SessionAudit {
   /** Is this the hand that had to come now? When a saved game goes on, the table is first put back to what it was before this hand. */
   #follows(t, h, cards) {
     const old = t.again ? t.open?.hand === h.hand ? t.open : t.log.find((x) => x.hand === h.hand) : null, torn = t.again && this.#torn, gone = t.again && t.known ? Math.max(0, h.hand - t.hand - 1) : 0
+    const other = Boolean(old) && cards.some(([seat, ...two]) => { const was = old.cards.find((x) => x[0] === seat); return was && !same(was.slice(1), two) })
     if (h.hand !== t.hand + 1) {
       if (!t.again || (gone && !torn)) this.#fault(h.hand > t.hand ? 'hand-missing' : 'hand-twice', h, 'the hand before was ' + t.hand)
       if (t.again) {
@@ -387,12 +388,12 @@ class SessionAudit {
     }
     if (torn) {
       // The save may be younger than all that is left of the history. A hand that does not go on from there says so, and nothing more can be said about it.
-      if (gone || !this.#fits(t, h)) { this.counts.lost += h.players ? Math.max(1, gone) : gone; Object.assign(t, { left: null, dealer: -1, game: null, level: 0, known: false, over: false, told: true, news: null, log: [] }); return }
+      if (gone || other || !this.#fits(t, h)) { this.counts.lost += h.players ? Math.max(1, gone) : gone; Object.assign(t, { left: null, dealer: -1, game: null, level: 0, known: false, over: false, told: true, news: null, log: [] }); return }
       t.told = true
     }
     if (t.news) { const wrong = this.#notWon(t, t.news); t.news = null; if (wrong) this.#fault('wrong-tournament', h, wrong) }
     // A hand that a stop has cut off, or that was played after the last save, is dealt again with the same cards.
-    if (old && cards.some(([seat, ...two]) => { const was = old.cards.find((x) => x[0] === seat); return was && !same(was.slice(1), two) })) this.#fault('wrong-start', h, 'other cards than before the game was continued')
+    if (other) this.#fault('wrong-start', h, 'other cards than before the game was continued')
     if (t.over && !t.told && h.players) this.#fault('wrong-tournament', h, 'nothing was said about the end of the last tournament')
   }
 

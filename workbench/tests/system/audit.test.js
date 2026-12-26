@@ -71,18 +71,20 @@ test('a game may be paused, held, stopped, cut off and continued, and its hands 
   assert.ok((await next((t) => { for (const x of t) { const seats = x.left.flatMap((n, i) => n > 0 ? i : []); x.dealer = seats.find((i) => i > x.dealer) ?? seats[0] } }))['wrong-button'], 'the button has moved by two seats')
   assert.ok((await next((t) => { for (const x of t) x.game += 3 }))['wrong-blinds']); const open = results[0].tables.findIndex((t) => t.open?.cards.length); assert.ok(open >= 0); assert.ok((await next((t) => { t[open].open.cards[0][1] = (t[open].open.cards[0][1] + 1) % 52 }))['wrong-start'])
   const down = await auditFiles([path.join(dir, one.name + '.jsonl')], { before: structuredClone(results[0].tables).map((t) => ({ ...t, hand: 0, over: false, game: null, level: 1 })) });      // from the first hand on: only so many faults are kept as examples
-   assert.ok(down.faults.some((f) => f.kind === 'wrong-blinds' && /^no level with 50\/100/.test(f.text)), 'blinds never go down, also when the number of the hand is not known: ' + JSON.stringify(down.faults.slice(0, 3)))
+  assert.ok(down.faults.some((f) => f.kind === 'wrong-blinds' && /^no level with 50\/100/.test(f.text)), 'blinds never go down, also when the number of the hand is not known: ' + JSON.stringify(down.faults.slice(0, 3)))
 })
 
 test('a save from the moment in which a tournament was won: its end is told again when the game goes on, and the hands after it are dealt again', async () => {
   const { cup } = await lines(), won = cup.findIndex((x, i) => i > 200 && E('tournament')(x)), { table } = cup[won], mine = (x) => x.table === table, after = cup.findIndex((x, i) => i > won && H(x) && mine(x) && x.hand >= cup.findLast((y, j) => j < won && H(y) && mine(y)).hand + 3)
   const first = new SessionAudit(); for (const x of cup.slice(0, after + 1)) first.line(JSON.stringify(x)); const { tables, faults } = first.finish({ killed: true }); assert.deepEqual(faults, []); assert.ok(won > 0 && after > won)
   // the second session: this table only, from its news on; the others were not played any more
-  const second = (change = () => {}) => { const l = structuredClone([{ ...cup[0], from: 'the first one' }, ...cup.slice(won).filter((x) => mine(x) && (D(x) || H(x) || E('tournament')(x)))]); change(l); const a = new SessionAudit({ before: tables }); for (const x of l) a.line(JSON.stringify(x)); return a.finish({ killed: true }).found }
+  const all = (change, torn) => { const l = structuredClone([{ ...cup[0], from: 'the first one' }, ...cup.slice(won).filter((x) => mine(x) && (D(x) || H(x) || E('tournament')(x)))]); change(l); const a = new SessionAudit({ before: tables, torn }); for (const x of l) a.line(JSON.stringify(x)); return a.finish({ killed: true }) }, second = (change = () => {}) => all(change, false).found
   assert.deepEqual(second(), {})
   assert.deepEqual(second((l) => { l[1].text = l[1].text.replace(/^Seat (\d)/, (_, n) => 'Seat ' + (n % 5 + 1)) }), { 'wrong-tournament': 1 }, 'another winner')
   assert.ok(second((l) => { l.splice(2, l.findIndex(H) - 1) })['wrong-tournament'], 'the first hand of the next tournament is missing')
-  assert.ok(second((l) => { const h = l.find(H); h.players[0].cards.reverse() })['wrong-start'], 'other cards than the first time')
+  const others = (l) => { const h = l.find(H), { seat, cards } = h.players[0], turned = [cards[1], cards[0]]; h.players[0].cards = turned; for (const d of l) if (D(d) && d.hand === h.hand && d.seat === seat) d.cards = turned }; assert.ok(second(others)['wrong-start'], 'other cards than the first time')
+  // when the last lines may be lost, other cards say that the game went on differently in the lost part: also for the first hand of a tournament, which always begins with the same chips
+  const torn = all(others, true); assert.deepEqual(torn.found, {}); assert.equal(torn.counts.lost, 1); assert.equal(all(() => {}, true).counts.lost, 0)
 })
 
 test('a game that is ended by force again and again, each time goes on from an older save and is played differently: that is no fault', async () => {

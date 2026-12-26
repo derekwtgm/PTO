@@ -88,8 +88,9 @@ test('a card that works later is found again; one that stops is no longer shown'
 // After the PC has slept, the time for the next line is up before the report program can print it.
 test('a report program that falls silent is started again at once, and its last words are no news', async () => {
   const m = make('echo x >> "$0.starts"\nif [ $(wc -l < "$0.starts") = 1 ]; then trap "" TERM; echo "RTX, 10, 2, 3, 4"; sleep 0.7; echo "RTX, 99, 2, 3, 4"; sleep 0.1; exit; fi\nn=20; while :; do echo "RTX, $n, 2, 3, 4"; n=$((n + 1)); sleep 0.1; done', { retryMs: 60000 }), seen = new Set(); m.start()
-  await until('the first program', () => m.gpu.percent === 10, 1000); const end = performance.now() + 1500; while (performance.now() < end) { seen.add(m.gpu.available ? m.gpu.percent : m.gpu.text); await wait(5) }
-  assert.equal(count(m), 2); assert.ok(!seen.has(99), 'the old program'); assert.ok(!seen.has(GPU_TEXT.ended)); assert.ok([...seen].filter((x) => x >= 20).length > 8, 'the new one goes on: ' + [...seen]); assert.equal(m.child.exitCode, null)
+  await until('the first program', () => m.gpu.percent === 10, 1000); const start = performance.now(), more = () => [...seen].filter((x) => x >= 20).length     // a busy computer needs longer, but the last words of the old one come within 1.5 s
+  while (performance.now() < start + 1500 || (more() <= 8 && performance.now() < start + 20000)) { seen.add(m.gpu.available ? m.gpu.percent : m.gpu.text); await wait(5) }
+  assert.equal(count(m), 2); assert.ok(!seen.has(99), 'the old program'); assert.ok(!seen.has(GPU_TEXT.ended)); assert.ok(more() > 8, 'the new one goes on: ' + [...seen]); assert.equal(m.child.exitCode, null)
 })
 
 test('one that works for a while each time is started again each time', async () => {

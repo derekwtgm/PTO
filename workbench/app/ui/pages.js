@@ -4,7 +4,7 @@ import { LineChart } from './charts.js'
 import { TableView, plan } from './table.js'
 import { choose } from './setup.js'
 import { createReplay } from './replay.js'
-import { besides, deciders, decidedBy, older, seating } from './opponents.js'
+import { NEWEST, besides, deciders, decidedBy, older, seating } from './opponents.js'
 
 const TYPICAL = '#4a8fe0', SLOW = '#d08a1e'      // checked for colour-blind readers on the panel colour
 const head = (...names) => el('thead', {}, el('tr', {}, names.map((n) => el('th', { scope: 'col' }, n))))
@@ -26,7 +26,7 @@ export function createPerformance() {
   const testing = el('p', { class: 'tag', hidden: true }, icon('info'), el('span', {}, el('b', {}, 'The test of this PC is running. '), 'These four numbers belong to the test.')), before = el('p', { class: 'hint', hidden: true }, 'These numbers belong to the last session, not to the test.')
   const awaySay = el('span'), away = el('p', { class: 'tag', hidden: true }, icon('info'), awaySay)      // the numbers of a bot platform; everything below belongs to the simulator
   $('p-performance').append(testing, away, el('div', { class: 'tiles' }, typical.node, slow.node, slowest.node, over.node),
-    el('div', { class: 'perf' }, el('div', { class: 'perf-main' }, time.node, el('section', { class: 'panel' }, el('h3', {}, 'Each table'), el('p', { class: 'hint' }, 'An answer that is too late or not usable is thrown away, and the solver is asked again. After a late answer solver 5.41 calculates less at this table for a while, so its estimates are less certain then.'), before, el('div', { class: 'scroll' }, per.node), perEmpty)), el('div', { class: 'perf-side' }, cpu.node, memory.node, gpu.node)))
+    el('div', { class: 'perf' }, el('div', { class: 'perf-main' }, time.node, el('section', { class: 'panel' }, el('h3', {}, 'Each table'), el('p', { class: 'hint' }, 'An answer that is too late or not usable is thrown away, and the solver is asked again. After a late answer solver ' + NEWEST + ' calculates less at this table for a while, so its estimates are less certain then.'), before, el('div', { class: 'scroll' }, per.node), perEmpty)), el('div', { class: 'perf-side' }, cpu.node, memory.node, gpu.node)))
   return {
     update(state) {
       const p = obj(state.performance), l = obj(p.latency), s = obj(p.series), c = obj(p.cpu), m = obj(p.memory), g = obj(p.gpu), test = obj(state.check).state === 'running'
