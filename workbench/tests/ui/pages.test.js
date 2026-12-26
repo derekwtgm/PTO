@@ -47,7 +47,7 @@ ui('Performance: whose times these are, as soon as it is not the newest solver a
 
 ui('during a test of this PC: whose numbers are these? The tiles belong to the test, the list and the last sentence to the session', { scene: 'check-after-play', tables: 4 }, async (d) => {
   const session = d.f.timing.view().p50, tiles = async () => (await d.page.locator('.tile b').allInnerTexts()).map(plain), TEST = 'The test of this PC is running. These four numbers belong to the test.', LIST = 'These numbers belong to the last session, not to the test.'
-  await d.says('#last-text', new RegExp('decisions were played, a typical decision took ' + session + ' ms\\. To play the same cards again, '))
+  await d.says('#last-text', new RegExp('decisions were played, a typical decision took ' + session + ' ms\\. To play the same cards again '))
   await d.tab('performance'); assert.deepEqual(await tiles(), ['1,002 ms', '1,340 ms', '3,120 ms', '12']); await d.says('#p-performance > .tag', TEST); await d.says('.tile:nth-child(3)', 'in this test'); await d.says('.perf-main .panel', LIST); assert.equal((await rows(d.page, '.perf-main .panel')).length, 4); await d.clean('numbers of a test beside those of a session')
   // the test is over: every number belongs to the session again, and nobody says anything else
   d.f.check = { ...d.f.check, state: 'cancelled' }; d.f.push(); await d.says('.tile:nth-child(3)', 'in this session'); assert.equal((await tiles())[0], whole(session) + ' ms'); assert.equal(await d.page.locator('#p-performance', { hasText: /test/ }).locator('text=/belong to/').locator('visible=true').count(), 0)
