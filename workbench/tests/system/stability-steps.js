@@ -64,8 +64,8 @@ const steps = {
   },
 
   async 'freeze-solver'(r) {
-    if (!r.host.canFreeze) throw new NotTested('Windows has no way to let a process stand still from outside')
-    const before = (await r.state()).session.totals.late, pid = await r.host.solverProcess('SIGSTOP'); if (!pid) throw new NotTested('no solver process could be caught while it was calculating')
+    const can = () => { if (!r.host.canFreeze) throw new NotTested('here a process cannot be made to stand still from outside') }; can()
+    const before = (await r.state()).session.totals.late, pid = await r.host.solverProcess('SIGSTOP'); if (!pid) { can(); throw new NotTested('no solver process could be caught while it was calculating') }
     const began = performance.now(); try { await r.until((v) => v.session.totals.late > before, 6000 * r.slower, 'the app notices that a solver process stands still') } catch (e) { try { process.kill(pid, 'SIGKILL') } catch { /* gone */ } throw e }
     const noticedMs = Math.round(performance.now() - began); if (!await sooner(() => !there(pid), 3000 * r.slower)) { process.kill(pid, 'SIGKILL'); throw new Error('the solver process that stood still was not ended') }
     return { noticedMs }

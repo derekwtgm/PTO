@@ -202,7 +202,7 @@ const inWine = (root = process.env.SystemRoot || 'C:\\Windows') => fs.existsSync
 
 /** The Windows program in Windows itself. One PowerShell program (processes.ps1) stays open and answers questions about processes. */
 class WindowsHost extends LauncherHost {
-  how = inWine() ? 'the Windows program and this test in Wine (not in Windows itself)' : 'the Windows program in Windows'; canFreeze = false; #waiting = new Map(); #last = 0; #helper = null
+  how = inWine() ? 'the Windows program and this test in Wine (not in Windows itself)' : 'the Windows program in Windows'; canFreeze = !inWine(); #waiting = new Map(); #last = 0; #helper = null
   there(file) { return file }
   run(exe, args) { return spawn(exe, args, { stdio: 'ignore' }) }
   #ask(what, ms = 30000) {
@@ -216,7 +216,7 @@ class WindowsHost extends LauncherHost {
     return new Promise((resolve) => { const t = setTimeout(() => { this.#waiting.delete(id); resolve(null) }, ms); this.#waiting.set(id, (x) => { clearTimeout(t); resolve(x) }); this.#helper.stdin.write(id + ' ' + what + '\n') })
   }
   async #all() { const x = await this.#ask('list'); return x && [x.processes].flat().filter(Boolean) }
-  async solverProcess(signal) { const x = signal === 'SIGKILL' ? await this.#ask('end-solver') : null; return x && x.ended || null }
+  async solverProcess(signal) { const x = await this.#ask(signal === 'SIGKILL' ? 'end-solver' : 'freeze-solver'); if (x?.refused) this.canFreeze = false; return x && (x.ended || x.frozen) || null }
   async processes() {
     const all = await this.#all(); if (!all) return { service: null, launcher: null, solvers: null }
     const seen = (p) => p && { pid: p.pid, memoryMB: Math.round(p.memory / MIB * 10) / 10, ownMB: Math.round(p.own / MIB * 10) / 10, threads: p.threads, handles: p.handles, cpuS: p.cpu, childrenS: null }, of = (name) => all.filter((p) => p.name.toLowerCase() === name.toLowerCase()).map(seen)

@@ -3,7 +3,7 @@
 // what stands still, and its result never says "passed" about something that went wrong or was not tried. Nothing is started here; a short real run
 // is in stability-run.test.js.
 const test = require('node:test'), assert = require('node:assert/strict'), fs = require('node:fs'), os = require('node:os'), path = require('node:path'), { spawn } = require('node:child_process')
-const { Journal, put, get, hold, copy } = require('./stability-files.js'), { GAMES, STEPS, makePlan, allows } = require('./stability-plan.js'), { Watch } = require('./stability-watch.js'), { progressOf, notesOf, memoryOf, resultOf, told } = require('./stability-result.js'), { steps, NotTested, buildLiar } = require('./stability-steps.js'), { windowsName, inWine, claim, proc } = require('./stability-host.js')
+const { Journal, put, get, hold, copy } = require('./stability-files.js'), { GAMES, STEPS, makePlan, allows } = require('./stability-plan.js'), { Watch } = require('./stability-watch.js'), { progressOf, notesOf, memoryOf, resultOf, told } = require('./stability-result.js'), { steps, NotTested, buildLiar } = require('./stability-steps.js'), { windowsName, inWine, claim, proc, WindowsHost } = require('./stability-host.js')
 const { Run } = require('./stability.js'), { Times, CLASSES } = require('./audit.js'), config = require('../../app/service/config.js')
 
 const folder = fs.mkdtempSync(path.join(process.env.EMW_TEST_DIR || os.tmpdir(), 'long run & test ')), place = (name) => path.join(folder, name)
@@ -277,6 +277,27 @@ test('a Windows program is found in Wine by its name, however long the command l
 
 test('a trial of the Windows half in Wine is never told as a run in Windows', () => {
   const root = place('windows'); fs.mkdirSync(path.join(root, 'System32'), { recursive: true }); assert.equal(inWine(root), false); fs.writeFileSync(path.join(root, 'System32', 'winecfg.exe'), ''); assert.equal(inWine(root), true)
+})
+
+test('in Windows one PowerShell program answers the questions about processes; one that has ended is started again', { skip: process.platform !== 'linux' && 'its stand-in is a script for Linux' }, async () => {
+  const root = place('pc'), shell = path.join(root, 'System32/WindowsPowerShell/v1.0/powershell.exe'), work = place('pc work'), program = path.join(work, 'program'), heard = place('heard'), said = () => fs.readFileSync(heard, 'utf8').trim().split('\n'); for (const d of [path.dirname(shell), path.join(program, 'service')]) fs.mkdirSync(d, { recursive: true })
+  fs.writeFileSync(path.join(program, 'build.json'), '{"solver":{"file":"solver/mwcli.exe"}}'); fs.writeFileSync(shell, '#!' + process.execPath + `
+    const fs = require('node:fs'), heard = ${JSON.stringify(heard)}, note = (x) => fs.appendFileSync(heard, x + '\\n'); note('starts ' + process.argv.at(-1).split('/').pop() + ' for ' + process.env.EMW_FOLDER); let freezes = 0
+    const p = (pid, name, mb) => ({ pid, name, memory: mb * 1048576, own: 1572864, handles: 9, threads: 3, cpu: 1.5 }), answers = { 'end-solver': () => ({ ended: 41 }), 'freeze-solver': () => [{ frozen: 42 }, { frozen: 0 }, { frozen: 0, refused: true }][freezes++], list: () => ({ processes: [p(1, 'node.exe', 100), p(2, 'EightMax Workbench.exe', 16), p(3, 'mwcli.exe', 40), p(4, 'mwcli-real.exe', 2.4)] }) }
+    require('node:readline').createInterface({ input: process.stdin }).on('close', () => note('ends')).on('line', (l) => { note(l); const [id, what] = l.split(' '); if (what === 'list' && fs.existsSync(heard + '.end')) { fs.unlinkSync(heard + '.end'); process.exit(1) } console.log(JSON.stringify({ id: Number(id), ...answers[what]() })) })`, { mode: 0o755 })
+  const before = process.env.SystemRoot; process.env.SystemRoot = root
+  try {
+    const host = new WindowsHost({ program, work }); assert.deepEqual([host.how, host.canFreeze], ['the Windows program in Windows', true]); assert.deepEqual([await host.solverProcess('SIGKILL'), await host.solverProcess('SIGSTOP'), await host.solverProcess('SIGSTOP'), host.canFreeze, await host.solverProcess('SIGSTOP'), host.canFreeze], [41, 42, null, true, null, false])
+    const seen = await host.processes(); assert.deepEqual([seen.service.pid, seen.service.memoryMB, seen.service.ownMB, seen.launcher.pid, seen.solvers], [1, 100, 1.5, 2, { count: 2, memoryMB: 42 }])
+    fs.writeFileSync(heard + '.end', ''); assert.deepEqual(await host.processes(), { service: null, launcher: null, solvers: null }, 'nothing is made up'); assert.equal((await host.processes()).service.pid, 1); await host.leave(); for (let i = 0; i < 100 && said().at(-1) !== 'ends'; i++) await new Promise((r) => setTimeout(r, 50))
+    const start = 'starts processes.ps1 for ' + program; assert.deepEqual(said(), [start, '1 end-solver', '2 freeze-solver', '3 freeze-solver', '4 freeze-solver', '5 list', '6 list', start, '7 list', 'ends'])
+  } finally { if (before === undefined) delete process.env.SystemRoot; else process.env.SystemRoot = before }
+})
+
+test('a process that cannot be made to stand still is "not tested", with the reason, and never a failure', async () => {
+  const run = (host) => steps['freeze-solver']({ slower: 1, state: async () => ({ session: { totals: { late: 0 } } }), host }); let asked = 0
+  await assert.rejects(run({ canFreeze: false, solverProcess: async () => { asked++ } }), (e) => e instanceof NotTested && /cannot be made to stand still/.test(e.message)); assert.equal(asked, 0)
+  await assert.rejects(run({ canFreeze: true, solverProcess: async function () { this.canFreeze = false; return null } }), (e) => e instanceof NotTested && /cannot be made to stand still/.test(e.message)); await assert.rejects(run({ canFreeze: true, solverProcess: async () => null }), (e) => e instanceof NotTested && /could be caught/.test(e.message))
 })
 
 test('memory: the longest time without a restart, its first third against its last one', () => {
