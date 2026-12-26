@@ -123,8 +123,8 @@ function drawStrip(s) {
   strip('s-solver', solverMark, solver.status === 'ready' ? (['checking', 'running'].includes(session.state) ? 'Working' : 'Ready') + (solver.version ? ', EightMax ' + str(solver.version) : '') : solverWords)
   // while a bot platform plays and the simulator does not, its decisions are the ones that count
   const away = obj(obj(obj(s.platform).table).stats), abroad = obj(s.platform).status === 'playing' && !['checking', 'running', 'paused'].includes(session.state) && num(away.p50) !== null
-  if (abroad) strip('s-time', num(away.late) ? 'warn' : 'good', 'typical ' + ms(away.p50) + ' at ' + str(s.platform.name, 'the platform') + (num(away.late) ? ', ' + whole(away.late) + ' too late' : ''))
-  else strip('s-time', num(l.over) ? 'warn' : num(l.count) ? 'good' : 'off', [num(l.count) && 'typical ' + ms(l.p50) + ', slowest ' + ms(l.max), num(l.over) && whole(l.over) + ' too late'].filter(Boolean).join(', ') || 'no decisions yet')
+  if (abroad) strip('s-time', num(away.late) ? 'warn' : 'good', 'typical ' + ms(away.p50) + ' at ' + str(s.platform.name, 'the platform') + (num(away.late) ? ', ' + whole(away.late) + ' late' : ''))
+  else strip('s-time', num(l.over) || num(l.late) ? 'warn' : num(l.count) ? 'good' : 'off', [num(l.count) && 'typical ' + ms(l.p50) + ', slowest ' + ms(l.max), num(l.late) && whole(l.late) + ' late'].filter(Boolean).join(', ') || 'no decisions yet')
   strip('s-pc', cpu === null ? 'off' : busy ? 'warn' : 'good', cpu === null ? 'measuring' : 'processor ' + percent(cpu) + ', memory ' + percent(obj(p.memory).percent) + (gpu.available === true ? ', graphics ' + percent(gpu.percent) : ', graphics not measured'))
   const [platformMark, , platformText] = platformWords(s.platform)
   strip('s-platform', platformMark, platformText)

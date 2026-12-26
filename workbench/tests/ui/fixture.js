@@ -45,8 +45,8 @@ const saidYou = (d) => 'You ' + said(d).replace(/^(goes|raises|bets|calls|folds|
 const calculated = ({ method, gap, adapted, risk, style }) => method === undefined ? {} : { method, gap, adapted, ...(risk === undefined ? {} : { risk }), ...(style ? { style } : {}) }
 
 class Timing {
-  constructor() { this.count = 0; this.last = null; this.max = null; this.recent = [] }
-  add(ms) { this.count++; this.last = ms; this.max = Math.max(this.max ?? 0, ms); this.recent.push(ms); if (this.recent.length > 500) this.recent.shift() }
+  constructor() { this.count = 0; this.last = null; this.max = null; this.over = 0; this.recent = [] }
+  add(ms) { this.count++; this.last = ms; if (ms > 1500) this.over++; this.max = Math.max(this.max ?? 0, ms); this.recent.push(ms); if (this.recent.length > 500) this.recent.shift() }
   view() { const s = this.recent.slice().sort((a, b) => a - b), at = (p) => s.length ? s[Math.min(s.length - 1, Math.floor(s.length * p))] : null; return { count: this.count, last: this.last, p50: at(0.5), p95: at(0.95), max: this.max } }
 }
 
@@ -507,7 +507,7 @@ class Fixture {
 
   scene(name, { tables = 10, ...config } = {}) {
     const play = () => { this.start({ ...DEFAULTS, tables, ...config }); this.passChecks(); this.advance(9); this.warmUp() }, stopped = () => { play(); this.advance(40); this.playedMs = 754000; this.stop() }
-    const test = () => { this.check = { state: 'running', length: 'quick', progress: 0.42, text: 'Step 5 of 7: playing 6 tables at full speed, 7 seconds left.', result: null }; this.testTiming = { count: 5120, last: 1010, p50: 1002, p95: 1340, max: 1488, over: 12 } }
+    const test = () => { this.check = { state: 'running', length: 'quick', progress: 0.42, text: 'Step 5 of 7: playing 6 tables at full speed, 7 seconds left.', result: null }; this.testTiming = { count: 5120, last: 1010, p50: 1002, p95: 1340, max: 3120, over: 12, late: 14 } }
     const mine = (wanted) => { this.start({ ...DEFAULTS, ...config, you: true }); this.advance(3); this.untilTurn(wanted); this.warmUp(30) }
     const scenes = {
       idle: () => { this.load = 4; this.warmUp(40) },
@@ -616,7 +616,7 @@ class Fixture {
       session: { id: this.config ? this.id : null, state: s, text: this.text(), reason: s === 'paused' && ready && /^solver-/.test(this.reason.code) ? READY_AGAIN : this.reason, waits: waits && waits[1], can: { start: ready && !open && s !== 'emergency' && !waits, pause: this.playing, resume: s === 'paused' && ready && !waits, stop: open, emergency: s !== 'emergency', reset: s === 'emergency' },
         config: this.config, step: this.step(), startedAt: this.startedAt, playedMs: this.playedMs || (this.startedAt ? Date.now() - this.startedAt : 0), totals: { ...this.totals }, p50: this.config ? this.timing.view().p50 : null, audited: this.config ? { hands: this.totals.hands, actions: this.totals.decisions, showdowns: 0, sidePotHands: 0, splitPots: 0, allInHands: 0 } : null },
       solver: { ...this.solver, busy: Math.min(thinking, this.solver.slots), queued: Math.max(0, thinking - this.solver.slots) },
-      performance: { cpu: { percent: last('cpu'), name: 'AMD Ryzen 9 9950X3D 16-Core Processor', threads: 32 }, memory: { percent: last('memory'), usedMB: 20214, totalMB: 65192, appMB: 164 }, gpu: this.gpu.available ? { ...this.gpu, percent: last('gpu') } : this.gpu, latency: { ...(this.check.state === 'running' && this.testTiming || { ...this.timing.view(), over: this.totals.late }), limit: LIMIT }, series: this.series },
+      performance: { cpu: { percent: last('cpu'), name: 'AMD Ryzen 9 9950X3D 16-Core Processor', threads: 32 }, memory: { percent: last('memory'), usedMB: 20214, totalMB: 65192, appMB: 164 }, gpu: this.gpu.available ? { ...this.gpu, percent: last('gpu') } : this.gpu, latency: { ...(this.check.state === 'running' && this.testTiming || { ...this.timing.view(), over: this.timing.over, late: this.totals.late }), limit: LIMIT }, series: this.series },
       tables: this.tables.map((t) => t.view(quiet)), platform: { ...this.platform, table: this.platform.status === 'playing' && this.platformTable ? this.platformView() : this.platform.table },
       check: this.check, diagnostics: (this.hotkey === false ? this.diagnostics.toSpliced(9, 0, KEY_TAKEN) : this.diagnostics).map((x) => (x.id === 'graphics' && x.status === 'ok' ? { ...x, ...besideCard(x.text, this.graphics.result) } : x)), files: this.fileState, study: this.study, graphics: { ...this.graphics, waits: this.busy && this.busy[1] }, settings: { last: this.last, showCards: this.showCards !== false, profiles: this.profiles, notice: this.notice }, saves: this.saved.length, library: this.library.view() }
     return this.patch ? this.patch(out) || out : out
@@ -718,7 +718,7 @@ class Fixture {
     this.onlyOne()
     const { unfinished = null } = this.check; if (length === 'hours' && !goOn !== !unfinished) throw goOn ? new UserError('no-test', 'There is no test that can go on. Start a new one.') : new UserError('test-unfinished', 'A test of this length is not finished yet. Go on with it, or end it first.')
     if (this.playing) throw new UserError('session-playing', 'Tables are playing in the simulator. Press Pause or Stop there first.')
-    this.check = { state: 'running', length, progress: 0, text: 'Step 1 of 7: checking the solver.', result: null, unfinished: length === 'hours' ? null : unfinished }; this.testTiming = { ...new Timing().view(), over: 0 }; this.changed()
+    this.check = { state: 'running', length, progress: 0, text: 'Step 1 of 7: checking the solver.', result: null, unfinished: length === 'hours' ? null : unfinished }; this.testTiming = { ...new Timing().view(), over: 0, late: 0 }; this.changed()
     this.checkTimer = setInterval(() => { const p = Math.min(1, this.check.progress + 0.25); this.check = p >= 1 ? { state: 'done', length, progress: 1, unfinished: this.check.unfinished, ...checkResult(false, length === 'hours') } : { ...this.check, progress: p, text: 'Step 3 of 7: playing 2 tables at full speed, 5 seconds left.' }; if (p >= 1) clearInterval(this.checkTimer); this.changed() }, 250)
   }
 
@@ -748,20 +748,20 @@ const besideCard = (text, last) => ({ text: text + ' ' + (last ? last.text : COM
 /** The test of four hours that was interrupted, as the app tells it. */
 const UNFINISHED = { minutes: 74, of: 240, canGoOn: true, text: 'The test of 4 hours is not finished. Measured so far: 74 minutes. The program or the PC ended without warning. It can go on where it stopped.' }
 /** What the test of four hours has measured, with the same fields as the app. */
-const HOURS = { tables: 10, minutes: 240, wantedMinutes: 240, hands: 128420, decisions: 1043117, tournaments: 812, median: 117, average: 131.4, p95: 236, p99: 341, max: 1391.2, late: 12, inTimePercent: 99.998, refused: 0, retries: 12, held: 0, recovered: 0, solverGone: 0, stoodStill: 0, unexpectedEnds: 0, wrong: { twice: 0, old: 0, table: 0, rules: 0 },
+const HOURS = { tables: 10, minutes: 240, wantedMinutes: 240, hands: 128420, decisions: 1043117, tournaments: 812, median: 117, average: 131.4, p95: 236, p99: 341, max: 3391.2, over: 11, never: 1, late: 12, inTimePercent: 99.998, refused: 0, retries: 12, held: 0, recovered: 0, solverGone: 0, stoodStill: 0, unexpectedEnds: 0, wrong: { twice: 0, old: 0, table: 0, rules: 0 },
   tried: [['pause and go on', 24], ['one table on hold and back', 24], ['emergency stop, reset and go on', 24], ['stop and go on with the saved game', 24]].map(([what, well]) => ({ what, well, not: 0 })), processor: { average: 58, highest: 97 }, memoryOfPc: { average: 31, highest: 33 }, graphicsCard: { average: 3, highest: 9 }, memoryOfProgram: { minutes: 166, firstThirdMB: 141.5, lastThirdMB: 152.2, allowedMB: 240.9, highestMB: 171, ok: true },
-  interruptions: [{ from: 1798220000000, ms: 6720000, why: 'You cancelled the test.' }], notes: [], games: [{ name: 'Practice hands, 8 players, 25 BB', ms: 1800000, hands: 16120, decisions: 131004, late: 1, minutes: 30 }], ok: true, complete: true, trouble: [] }
+  interruptions: [{ from: 1798220000000, ms: 6720000, why: 'You cancelled the test.' }], notes: [], games: [{ name: 'Practice hands, 8 players, 25 BB', ms: 1800000, hands: 16120, decisions: 131004, over: 1, late: 1, minutes: 30 }], ok: true, complete: true, trouble: [] }
 
 /** { text, result } of a finished test, with the same fields as the app. problem: a slow PC, long test. hours: the test of four hours. */
 function checkResult(problem = false, hours = false) {
   const GOOD = 'Every action was correct and in time.', SLOW = 'Too many decisions took longer than 1.5 seconds.', load = { memory: 31, memoryMax: 32, gpu: 3, gpuMax: 6, appMB: 170, appMBMax: 181, rulesCheck: null, events: {} }
-  const row = (tables, p50, p95, max, cpu, bad, more) => ({ tables, ok: !bad, status: bad ? 'failed' : 'passed', text: bad || GOOD, code: bad ? 'slow' : null, seconds: 12.1, hands: tables * 7, decisions: Math.round(tables * 12100 / p50), confirmed: Math.round(tables * 12100 / p50), late: bad ? 31 : 0, refused: 0, retries: bad ? 31 : 0, held: 0, decisionsPerSecond: Math.round(tables * 1000 / p50), p50, p95, max, cpu, cpuMax: Math.min(100, cpu + 9), ...load, endurance: false, ...more })
+  const row = (tables, p50, p95, max, cpu, bad, more) => ({ tables, ok: !bad, status: bad ? 'failed' : 'passed', text: bad || GOOD, code: bad ? 'slow' : null, seconds: 12.1, hands: tables * 7, decisions: Math.round(tables * 12100 / p50), confirmed: Math.round(tables * 12100 / p50), over: bad ? 27 : 0, late: bad ? 31 : 0, refused: 0, retries: bad ? 31 : 0, held: 0, decisionsPerSecond: Math.round(tables * 1000 / p50), p50, p95, max, cpu, cpuMax: Math.min(100, cpu + 9), ...load, endurance: false, ...more })
   const rows = !problem ? [row(1, 71, 104, 131, 9), row(2, 74, 118, 152, 14), row(4, 82, 141, 197, 27), row(6, 91, 166, 244, 38), row(8, 104, 201, 288, 49), row(10, 117, 236, 341, 58)]
-    : [row(1, 310, 480, 702, 41), row(2, 420, 690, 1010, 74), row(4, 760, 1180, 1433, 98), row(6, 1120, 1498, 1499, 100, SLOW), row(8, 1290, 1499, 1500, 100, 'Table 3 was stopped because the solver was too slow three times in a row.'), { tables: 10, ok: false, status: 'not-played', text: 'Not played, because 8 tables could not be opened.', endurance: false }, row(4, 771, 1204, 1496, 97, null, { seconds: 1800.4, endurance: true })]
+    : [row(1, 310, 480, 702, 41), row(2, 420, 690, 1010, 74), row(4, 760, 1180, 1433, 98), row(6, 1120, 2098, 3499, 100, SLOW), row(8, 1290, 2499, 4500, 100, 'Table 3 was stopped because the solver was too slow three times in a row.'), { tables: 10, ok: false, status: 'not-played', text: 'Not played, because 8 tables could not be opened.', endurance: false }, row(4, 771, 1204, 1496, 97, null, { seconds: 1800.4, endurance: true })]
   const text = problem ? 'This PC plays up to 4 tables well at full speed. With 6 tables there was a problem: ' + SLOW + ' 4 tables also went well for 30 minutes.' : 'Passed. This PC plays 10 tables at full speed without problems.'
   if (hours) {
-    const words = text + ' 10 tables also went well for 4 hours.', { median, p95, max, hands, decisions, late } = HOURS
-    return { text: words, result: { ok: true, text: words, recommended: 10, test: 'hours', solverStudyOpen: false, rows: [...rows, { ...row(10, median, p95, max, 58, null, { seconds: 14400, hands, decisions, confirmed: decisions, late, retries: late, endurance: true }), text: 'Every action was correct, and 99.998 % of the answers came in time.' }], hours: HOURS, file: 'pc-test-fixture.json' } }
+    const words = text + ' 10 tables also went well for 4 hours.', { median, p95, max, hands, decisions, over, late } = HOURS
+    return { text: words, result: { ok: true, text: words, recommended: 10, test: 'hours', solverStudyOpen: false, rows: [...rows, { ...row(10, median, p95, max, 58, null, { seconds: 14400, hands, decisions, confirmed: decisions, over, late, retries: late, endurance: true }), text: 'Every action was correct, and 99.998 % of the decisions were made in time.' }], hours: HOURS, file: 'pc-test-fixture.json' } }
   }
   return { text, result: { ok: !problem, text, recommended: problem ? 4 : 10, test: problem ? 'long' : 'quick', solverStudyOpen: false, rows, file: 'pc-test-fixture.json' } }
 }

@@ -41,7 +41,7 @@ function processorTimes() {
 }
 
 class Monitor extends EventEmitter {
-  /** o: { latency() -> { of (whose decisions), count, last, p50, p95, max, over, limit, recent }, log, places (where to look for nvidia-smi), times } */
+  /** o: { latency() -> { of (whose decisions), count, last, p50, p95, max, over, late, limit, recent }, log, places (where to look for nvidia-smi), times } */
   constructor(o) {
     super()
     this.latency = o.latency; this.log = o.log; this.places = o.places || smiPlaces(); this.times = { ...TIMES, ...o.times }
@@ -71,9 +71,9 @@ class Monitor extends EventEmitter {
   }
 
   view() {
-    const { count, last, p50, p95, max, over, limit } = this.latency()
+    const { count, last, p50, p95, max, over, late, limit } = this.latency()
     return { cpu: { percent: this.percent, ...this.processor }, memory: this.memory(), gpu: this.gpu,
-      latency: { count, last: whole(last), p50: whole(p50), p95: whole(p95), max: whole(max), over, limit }, series: { everyMs: this.times.everyMs, ...this.series } }
+      latency: { count, last: whole(last), p50: whole(p50), p95: whole(p95), max: whole(max), over, late, limit }, series: { everyMs: this.times.everyMs, ...this.series } }
   }
 
   sample() {

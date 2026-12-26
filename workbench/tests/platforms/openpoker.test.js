@@ -138,10 +138,10 @@ test('a hand from the first card to the result', async (t) => {
   const { time, session, choices, close, samples, learned, assumed, ...d } = r.history.decisions[0]
   assert.ok(Math.abs(time - Date.now()) < 5000 && /^[0-9a-f-]{36}$/.test(session) && samples === 1024 && close === false && typeof learned === 'boolean' && choices.length > 1 && choices.every((x) => Object.keys(x).join() === 'type,amount,value,share,learned,se,noise'))
   assert.deepEqual([choices.reduce((n, x) => n + x.share, 0), choices.at(-1), assumed.map((x) => x.seat)], [1000, { type: 'raise', amount: 60, value: 10, share: 1000, learned: 400, se: 0.5, noise: 0 }, [0, 1, 2, 4, 5]]); assert.ok(assumed.every((x) => Object.keys(x).join() === 'seat,permille' && x.permille >= 0 && x.permille <= 1000))
-  assert.deepEqual(d, { source: 'openpoker', table: null, hand: 1, id: 1, street: 'preflop', seat: 3, position: 'UTG', type: 'raise', amount: 60, paid: 60, allIn: false, cards: [51, 46], board: [], pot: 30, bb: 20, by: 'solver', mode: '5.41', exact: false, utility: 'chips', value: 10, solverMs: 41.5, ms: 80, waitMs: 3, method: 'played', gap: 0, adapted: [] })
+  assert.deepEqual(d, { source: 'openpoker', table: null, hand: 1, id: 1, street: 'preflop', seat: 3, position: 'UTG', type: 'raise', amount: 60, paid: 60, allIn: false, cards: [51, 46], board: [], pot: 30, bb: 20, by: 'solver', mode: '5.41', exact: false, utility: 'chips', value: 10, solverMs: 41.5, ms: 80, waitMs: 3, tries: 1, lastMs: 80, method: 'played', gap: 0, adapted: [] })
   // the dashboard shows the same decision, values in big blinds, and exactly one of the choices as the chosen one
   const { value, utility, ...record } = r.history.decisions[0], shown = clone(v.table.decision), best = shown.choices.filter((x) => x.chosen)
-  assert.deepEqual(shown, { ...Object.fromEntries(Object.entries(record).filter(([k]) => !['time', 'source', 'session', 'table', 'hand', 'pot'].includes(k))), evUnit: 'bb', ev: value / 20, choices: choices.map((x) => ({ type: x.type, amount: x.amount, ev: x.value / 20, share: x.share / 10, learned: x.learned / 10, se: x.se / 20, noise: x.noise / 20, chosen: x.type === 'raise' && x.amount === 60 })), assumed: assumed.map((x) => ({ seat: x.seat, percent: x.permille / 10 })) })
+  assert.deepEqual(shown, { ...Object.fromEntries(Object.entries(record).filter(([k]) => !['time', 'source', 'session', 'table', 'hand', 'pot', 'lastMs'].includes(k))), evUnit: 'bb', ev: value / 20, choices: choices.map((x) => ({ type: x.type, amount: x.amount, ev: x.value / 20, share: x.share / 10, learned: x.learned / 10, se: x.se / 20, noise: x.noise / 20, chosen: x.type === 'raise' && x.amount === 60 })), assumed: assumed.map((x) => ({ seat: x.seat, percent: x.permille / 10 })) })
   assert.deepEqual([best.length, best[0].ev, best[0].share, shown.choices.length > 3], [1, 0.5, 100, true])
   r.socket.say(say.flop(), say.flopTurn()); await settle()
   assert.deepEqual([r.socket.actions[1].action, 'amount' in r.socket.actions[1], r.socket.actions[1].turn_token], ['check', false, 'token-2']); assert.equal(ways(r), '5.41 5.39', 'five actions were not shown one by one')
@@ -308,7 +308,7 @@ test('all questions of an attempt share one time limit of 1,500 ms', async (t) =
   })
   await t.test('one millisecond later it is too late, and the next try has the full time, still with 5.39', async (tt) => {
     const c = clock(tt), r = await asked({ now: c.now, behave: (q, n) => plan(c, 101)(q, n) }); await settle(16)
-    assert.deepEqual([ways(r), r.socket.actions.map((a) => a.amount), r.p.view().table.decision.ms, r.p.view().table.stats.late, r.p.view().table.stats.retries], ['5.41 5.40 5.39 5.39', [60], 1500, 1, 1]); assert.equal(r.solver.asked[3].deadline, 5000 + 1501 + 1500); assert.equal(oldWay(r).length, 2)
+    assert.deepEqual([ways(r), r.socket.actions.map((a) => a.amount), r.p.view().table.decision.ms, r.p.view().table.stats.late, r.p.view().table.stats.retries], ['5.41 5.40 5.39 5.39', [60], 1501 + 1500, 1, 1], 'the decision has waited for both tries'); assert.equal(r.solver.asked[3].deadline, 5000 + 1501 + 1500); assert.equal(oldWay(r).length, 2)
   })
   await t.test('nobody waits longer for a silent solver', async (tt) => {
     const c = clock(tt), r = await asked({ now: c.now, behave: (q) => !whole(q) ? { never: true } : { error: 'refused-input', wait: 700 } })
@@ -632,7 +632,8 @@ test('late answers are thrown away: two more tries, then the end without an acti
 test('an answer that comes one millisecond too late is not used, a second try is', async (t) => {
   const c = clock(t), r = await asked({ now: c.now, behave: (q, n) => ({ reply: answer('raise', n === 1 ? 100 : 60), then: () => c.skip(n === 1 ? 1501 : 1500) }) })
   await settle()
-  assert.deepEqual([r.socket.actions.length, r.socket.actions[0].amount, r.p.view().table.stats.late, r.p.view().table.decision.ms], [1, 60, 1, 1500])
+  assert.deepEqual([r.socket.actions.length, r.socket.actions[0].amount, r.p.view().table.stats.late, r.p.view().table.decision.ms, r.p.view().table.decision.tries], [1, 60, 1, 3001, 2], 'and the time of the decision is that of both tries')
+  r.socket.say(say.ack(r.socket.actions[0])); const [d] = r.history.decisions; assert.deepEqual([d.ms, d.tries, d.lastMs, r.p.view().table.stats.p95, r.p.view().table.actions.at(-1).ms], [3001, 2, 1500, 3001, 3001])
 })
 
 test('a late answer to the first question cannot stop the time limit of the second one', async (t) => {

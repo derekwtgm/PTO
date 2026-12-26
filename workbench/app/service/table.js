@@ -219,20 +219,22 @@ class GameTable {
   /**
    * Carries out the solver's answer for a ticket. Throws a Refusal when nothing was changed, a SyncError when the
    * action was carried out but cannot be confirmed. Returns the confirmed decision.
+   * before: how long the table had waited for this decision already when this ticket was issued, and how many answers could not be used.
    */
-  commit(ticket, answer, now) {
-    const q = this.#usable(ticket, 'solver', now)
-    return this.#carryOut(ticket, q.view, this.read(q, answer.reply), now, { ms: now - ticket.turnStarted, waitMs: answer.waitMs ?? null })
+  commit(ticket, answer, now, before = { ms: 0, tries: 0 }) {
+    const q = this.#usable(ticket, 'solver', now), lastMs = now - ticket.turnStarted
+    return this.#carryOut(ticket, q.view, this.read(q, answer.reply), now, { ms: before.ms + lastMs, waitMs: answer.waitMs ?? null, tries: before.tries + 1, lastMs })
   }
 
   /** Carries out what the user has chosen, in the same way. */
   play(ticket, type, amount, now) {
     const { view, version } = this.#usable(ticket, 'you', now), why = illegal(type, amount, view), paid = paidFor(type, amount, view)
     if (why) throw new Refusal('illegal', 'This is not possible now: ' + why)
-    return this.#carryOut(ticket, view, { type, amount, paid, allIn: paid > 0 && paid === view.rows[view.seat][0], samples: 0, exact: false, close: false, value: null, solverMs: null, utility: this.prizes[0] > 0 ? 'ICM' : 'chips', mode: version, learned: true, choices: [], assumed: [] }, now, { ms: null, waitMs: null })
+    return this.#carryOut(ticket, view, { type, amount, paid, allIn: paid > 0 && paid === view.rows[view.seat][0], samples: 0, exact: false, close: false, value: null, solverMs: null, utility: this.prizes[0] > 0 ? 'ICM' : 'chips', mode: version, learned: true, choices: [], assumed: [] }, now, { ms: null, waitMs: null, tries: null, lastMs: null })
   }
 
-  #carryOut(ticket, view, d, now, { ms, waitMs }) {
+  /** ms: how long the table has waited for this decision, through all tries. waitMs (for a free place at the solver) and lastMs belong to the last try, like the time of the solver. */
+  #carryOut(ticket, view, d, now, { ms, ...last }) {
     const t = this.t, { seat } = ticket, before = { pot: t.pot(), actions: t.actions, revision: t.revision, note: t.noteSequence, totals: t.players.map((p) => p.total) }
     const position = this.position(seat)
     this.#spent.add(ticket); this.#open = null
@@ -247,7 +249,7 @@ class GameTable {
     const done = { street: view.street, seat, position, type: d.type, amount: d.amount, paid: d.paid, allIn: d.allIn, ms }
     this.actions.push(done); this.#last[seat] = { type: d.type, amount: d.amount }
     this.decision = { id: ticket.id, ...done, by: ticket.by, cards: view.hero, board: view.board, pot: view.pot, bb: view.bb, samples: d.samples, exact: d.exact, close: d.close,
-      mode: d.mode, learned: d.learned, utility: d.utility, value: d.value, solverMs: d.solverMs, waitMs, choices: d.choices, assumed: d.assumed, ...calculated(d), ...(ticket.by === 'you' ? { best: null, loss: null, canCheck: view.legal.canCheck } : {}) }
+      mode: d.mode, learned: d.learned, utility: d.utility, value: d.value, solverMs: d.solverMs, ...last, choices: d.choices, assumed: d.assumed, ...calculated(d), ...(ticket.by === 'you' ? { best: null, loss: null, canCheck: view.legal.canCheck } : {}) }
     if (!this.playing) this.#finished(before.totals)
     return this.decision
   }

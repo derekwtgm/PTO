@@ -1,5 +1,5 @@
 // The other pages: Performance, History, Bot platforms, Solver study, Check & repair, Help.
-import { $, DASH, obj, arr, num, str, el, icon, setIcon, put, attr, show, able, keyed, whole, ms, percent, BB, signed, two, gigabytes, duration, clock, moment, said, saidYou, cardLine, get, post, press, save, colourOf } from './kit.js'
+import { $, DASH, obj, arr, num, str, el, icon, setIcon, put, attr, show, able, keyed, whole, ms, percent, plural, BB, signed, two, gigabytes, duration, clock, moment, said, saidYou, cardLine, get, post, press, save, colourOf } from './kit.js'
 import { LineChart } from './charts.js'
 import { TableView, plan } from './table.js'
 import { choose } from './setup.js'
@@ -15,8 +15,8 @@ const cellRow = (n) => { const cells = Array.from({ length: n }, () => el('td'))
 
 export function createPerformance() {
   const tile = (label, about) => { const value = el('b'), note = el('span', { class: 'hint' }, about); return { node: el('div', { class: 'tile' }, el('span', { class: 'label' }, label), value, note), value, note } }
-  const typical = tile('Typical decision', 'half of all decisions are faster'), slow = tile('Slow decisions', '95 of 100 decisions are faster'), slowest = tile('Slowest decision', 'in this session'), over = tile('Too late', 'decisions over 1,500 ms')
-  const time = new LineChart({ title: 'Decision time', about: 'From the question to the solver until the action is confirmed. An answer later than 1,500 ms is thrown away and counted under Too late. Then the solver is asked again, and the time starts anew.', series: [{ key: 'p50', name: 'Typical', color: TYPICAL }, { key: 'p95', name: '95 of 100 are faster', color: SLOW }], unit: 'ms', top: 1600, ticks: [0, 500, 1000, 1500], limit: { value: 1500, name: 'Limit 1,500 ms' }, height: 17 })
+  const typical = tile('Typical decision', 'half of all decisions are faster'), slow = tile('Slow decisions', '95 of 100 decisions are faster'), slowest = tile('Slowest decision', 'in this session'), over = tile('Over 1,500 ms')
+  const time = new LineChart({ title: 'Decision time', about: 'From the first question to the solver until the action is confirmed. An answer later than 1,500 ms is thrown away and the solver is asked again. The time goes on through all tries. It stands still only while play does.', series: [{ key: 'p50', name: 'Typical', color: TYPICAL }, { key: 'p95', name: '95 of 100 are faster', color: SLOW }], unit: 'ms', top: 1600, ticks: [0, 500, 1000, 1500], limit: { value: 1500, name: 'Limit 1,500 ms' }, height: 17 })
   const small = (title, about) => new LineChart({ title, about, series: [{ key: 'v', name: title, color: TYPICAL }], unit: '%', top: 100, ticks: [0, 50, 100], height: 8.5 })
   const cpu = small('Processor'), memory = small('Memory'), gpu = small('Graphics card'), gpuText = el('p', { class: 'hint' })
   const cpuNote = el('p', { class: 'hint' }), memoryNote = el('p', { class: 'hint' })
@@ -32,9 +32,9 @@ export function createPerformance() {
       const p = obj(state.performance), l = obj(p.latency), s = obj(p.series), c = obj(p.cpu), m = obj(p.memory), g = obj(p.gpu), test = obj(state.check).state === 'running'
       show(testing, test); put(slowest.note, test ? 'in this test' : 'in this session')
       put(typical.value, ms(l.p50)); put(slow.value, ms(l.p95)); put(slowest.value, ms(l.max))
-      const answers = (num(l.count) || 0) + (num(l.over) || 0); put(over.value, answers ? whole(l.over) : DASH); put(over.note, answers ? 'of ' + whole(answers) + (answers === 1 ? ' answer' : ' answers') + ', limit 1,500 ms' : 'the limit is 1,500 ms')
+      put(over.value, l.count ? whole(l.over) : DASH); put(over.note, (l.count ? 'of ' + plural(l.count, 'decision') : 'the limit for a decision') + (l.late ? '; ' + plural(l.late, 'late answer') + ' thrown away' : ''))
       const bot = obj(state.platform), its = obj(obj(bot.table).stats), plays = ['playing', 'waiting'].includes(bot.status) && (num(its.decisions) || num(its.late)) > 0
-      show(away, plays); if (plays) put(awaySay, 'Your bot at ' + str(bot.name, 'the platform') + ': ' + whole(its.decisions) + (its.decisions === 1 ? ' decision' : ' decisions') + (num(its.p50) !== null ? ', typical ' + ms(its.p50) + ', 95 of 100 under ' + ms(its.p95) : '') + ', ' + whole(its.late) + ' too late. The numbers below belong to the simulator.')
+      show(away, plays); if (plays) put(awaySay, 'Your bot at ' + str(bot.name, 'the platform') + ': ' + plural(its.decisions, 'decision') + (num(its.p50) !== null ? ', typical ' + ms(its.p50) + ', 95 of 100 under ' + ms(its.p95) : '') + ', ' + plural(its.late, 'late answer') + '. The numbers below belong to the simulator.')
       const config = obj(state.session).config, players = test ? '' : deciders(config)
       show(whose, !!players); put(whose, players && 'These times belong to ' + players + '.' + (/practice/.test(players) ? ' Practice opponents do not calculate. Their quick answers count too, so the typical time is shorter than without them.' : ''))
       time.update({ p50: arr(s.p50), p95: arr(s.p95) }, s.everyMs)
@@ -227,7 +227,7 @@ export function createRepair({ tell, online }) {
   function drawResult(r, words) {
     const text = JSON.stringify([r, words]); if (text === drawn) return
     drawn = text
-    const rows = arr(r.rows).map(obj), columns = [['decisions', 'Decisions', whole], ['p50', 'Typical', ms], ['p95', '95 of 100 under', ms], ['max', 'Slowest', ms], ['late', 'Too late', whole], ['cpu', 'Processor', percent]], t = table('Results of the test', 'Tables', ...columns.map((c) => c[1]), 'Result')
+    const rows = arr(r.rows).map(obj), columns = [['decisions', 'Decisions', whole], ['p50', 'Typical', ms], ['p95', '95 of 100 under', ms], ['max', 'Slowest', ms], ['over', 'Over 1,500 ms', whole], ['late', 'Late answers', whole], ['cpu', 'Processor', percent]], t = table('Results of the test', 'Tables', ...columns.map((c) => c[1]), 'Result')
     for (const x of rows) {
       const [mark, word] = VERDICT[x.status] || VERDICT[x.ok === false ? 'failed' : 'passed'], played = x.status !== 'not-played', reason = mark !== 'good' && str(x.text)
       const verdict = el('td', {}, el('span', { class: 'verdict' }, icon(mark, 'mark is-' + mark), word)), first = el('th', { scope: 'row' }, whole(x.tables), x.endurance ? el('span', { class: 'hint' }, num(x.seconds) ? ' for ' + duration(x.seconds * 1000) : ' for a long time') : null)
@@ -239,9 +239,9 @@ export function createRepair({ tell, online }) {
 
   /** Everything that the four hours have measured. The file with the results has the same numbers and more. */
   function longPart(h) {
-    const wrong = obj(h.wrong), memory = obj(h.memoryOfProgram), t = table('Numbers of the long part', 'What', 'Measured'), load = (x) => num(obj(x).average) === null ? 'not measured' : percent(obj(x).average) + ' on average, highest ' + percent(obj(x).highest), megabytes = (x) => whole(Math.round(x)) + ' MB', times = (n) => whole(n) + (n === 1 ? ' time' : ' times')
-    const lines = [['Played', duration(num(h.minutes) * 60000) + ' with ' + whole(h.tables) + (h.tables === 1 ? ' table' : ' tables')], ['Hands and decisions', whole(h.hands) + ' and ' + whole(h.decisions)], ['Finished tournaments', whole(h.tournaments)], ['Time of a decision', 'half within ' + ms(h.median) + ', average ' + ms(h.average)], ['95 and 99 of 100 within', ms(h.p95) + ' and ' + ms(h.p99)], ['Slowest', ms(h.max)],
-      ['Too late', whole(h.late) + ', none of them was used' + (num(h.inTimePercent) === null ? '' : '; ' + h.inTimePercent + '% came in time')], ['Not usable', whole(h.refused)], ['Processor', load(h.processor)], ['Memory of the PC', load(h.memoryOfPc)], ['Graphics card', load(h.graphicsCard)],
+    const wrong = obj(h.wrong), memory = obj(h.memoryOfProgram), t = table('Numbers of the long part', 'What', 'Measured'), load = (x) => num(obj(x).average) === null ? 'not measured' : percent(obj(x).average) + ' on average, highest ' + percent(obj(x).highest), megabytes = (x) => whole(Math.round(x)) + ' MB', times = (n) => plural(n, 'time')
+    const lines = [['Played', duration(num(h.minutes) * 60000) + ' with ' + plural(h.tables, 'table')], ['Hands and decisions', whole(h.hands) + ' and ' + whole(h.decisions)], ['Finished tournaments', whole(h.tournaments)], ['Time of a decision', 'half within ' + ms(h.median) + ', average ' + ms(h.average)], ['95 and 99 of 100 within', ms(h.p95) + ' and ' + ms(h.p99)], ['Slowest', ms(h.max)],
+      ['Over 1,500 ms', num(h.over) === null ? 'not known, an older version began this test' : plural(h.over, 'decision') + (h.never ? ', and ' + whole(h.never) + ' never came' : '') + (num(h.inTimePercent) === null ? '' : '; ' + h.inTimePercent + '% were in time')], ['Late answers', whole(h.late) + ', none of them was used'], ['Not usable', whole(h.refused)], ['Processor', load(h.processor)], ['Memory of the PC', load(h.memoryOfPc)], ['Graphics card', load(h.graphicsCard)],
       ['Memory of the program', num(memory.firstThirdMB) === null ? 'not measured' : megabytes(memory.firstThirdMB) + ' at the beginning, ' + megabytes(memory.lastThirdMB) + ' at the end'], ['Ended without warning', times(h.unexpectedEnds)], ['Stood still', times(h.stoodStill)], ['Tables on hold', times(h.held)], ['Solver not usable', times(h.solverGone)],
       ['Carried out twice', times(wrong.twice)], ['Too old', times(wrong.old)], ['At a wrong table', times(wrong.table)], ['Against the rules', times(wrong.rules)], ['Tried on purpose', times(arr(h.tried).reduce((n, x) => n + x.well + x.not, 0)) + ', ' + times(arr(h.tried).reduce((n, x) => n + x.not, 0)) + ' with a problem'], ['Interrupted', times(arr(h.interruptions).length)]]
     for (const [what, says] of lines) t.body.append(el('tr', {}, el('th', { scope: 'row' }, what), el('td', {}, says)))

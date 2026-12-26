@@ -67,6 +67,8 @@ ui('each choice: its estimate and how often it is taken; what is never taken is 
   // always the same choice, and it has the best estimate: nothing to explain
   await decide(d, { choices: [C('fold', 0, 0), C('call', 1.24, 100, 0, true), C('raise', 0.9, 0, 600)] }); assert.deepEqual((await notes(d)).slice(1), ['The next best choice, raise to 6.0 BB, looked 0.34 BB worse.']); assert.equal((await rows(d))[1].share, '100 of 100 times')
   await decide(d, { choices: [C('check', 1.24, 100, 0, true)], type: 'check', samples: 0 }); assert.equal((await facts(d))['Based on'], 'nothing to calculate, there was only one choice'); await decide(d, { choices: [], samples: 0 }); assert.equal((await notes(d))[0], 'No values for this decision')
+  // how long it took: the whole time; the parts belong to the last try. A record of an older version does not say how many tries there were
+  for (const [change, says] of [[{ ms: 90, solverMs: 80, waitMs: 3, tries: 1 }, '90 ms, of which the solver needed 80 ms and waiting 3 ms'], [{ ms: 3340, solverMs: 250, waitMs: 0, tries: 3 }, '3,340 ms with 3 tries. In the last one the solver needed 250 ms'], [{ ms: 90, tries: undefined }, '90 ms, of which the solver needed 80 ms']]) { await decide(d, change); assert.equal((await facts(d))['Decision time'], says) }
 })
 
 ui('a rare situation, a close decision, and what the others can hold', { scene: 'playing', tables: 1 }, async (d) => {

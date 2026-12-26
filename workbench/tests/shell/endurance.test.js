@@ -8,6 +8,8 @@ const SENTENCE = /^[A-Z0-9"].*\.$/, HOUR = 3600000
 const fresh = (more = {}) => new Endurance({ startedAt: 1000, tables: 3, wanted: 4 * HOUR, rows: [], answer: { ok: true }, made: { build: 'a' }, ...more })
 /** One decision and its action in a hand. */
 const turn = (id, table, hand, seat = 0, more = {}) => ({ id, table, hand, seat, street: 'preflop', type: 'call', amount: 100, paid: 100, ms: 200, ...more })
+/** A whole hand with one decision. */
+const whole = (r, d) => { r.add(d); r.hand({ table: d.table, hand: d.hand, actions: [d] }) }
 
 test('every kind of game can be played, and together they are what the test promises', () => {
   const all = GAMES.map((g) => validateConfig({ ...defaults, ...g.config, tables: 10, speed: 'max' }))
@@ -25,6 +27,18 @@ test('the times: median, average, 95 and 99 of 100 and the longest one', () => {
   assert.deepEqual([median, p95, p99, max, decisions], [at(0.5), at(0.95), at(0.99), Math.round(times.at(-1) * 10) / 10, 2000]); assert.ok(Math.abs(average - times.reduce((a, b) => a + b) / 2000) <= 0.05); assert.equal(wrong.old, 0)
   const few = fresh(), f = few.recorder(3, 0); [100, 200, 300].forEach((ms, i) => f.add(turn(i, 1, i, 0, { ms }))); assert.deepEqual([0.3, 0.5, 0.95, 0.99, 1].map((x) => few.within(x)), [100, 200, 300, 300, 300], 'at least this share, never less')
   const empty = fresh().result(); assert.deepEqual([empty.median, empty.average, empty.p99, empty.max, empty.inTimePercent, empty.processor, empty.memoryOfProgram], new Array(7).fill(null)); assert.equal(empty.ok, false); assert.deepEqual(empty.trouble, ['No action was played.'])
+})
+
+test('the times are those of whole decisions, with all their tries: a late answer is in the longest one, in the average and in the share that was in time', () => {
+  const m = fresh(), r = m.recorder(3, 0), late = (table, n = 1) => { for (let i = 0; i < n; i++) r.event({ code: 'late:late', table }) }; let id = 0
+  const play = (table, ms, tries = 1) => whole(r, turn(++id, table, id, 0, { ms, tries, lastMs: ms % 1500 }))
+  for (let i = 0; i < 95; i++) play(1, 100); late(2, 2); play(2, 3340, 3); play(1, 1600, 2); play(1, 1500.4); for (let i = 0; i < 2; i++) play(1, 200)
+  late(3, 100); play(3, 154900, 101)      // this table was on hold in between, again and again
+  const x = m.result(); assert.deepEqual([x.decisions, x.median, x.p95, x.p99, x.max, x.over, x.late, x.never], [101, 100, 200, 3340, 154900, 3, 102, 0]); assert.equal(x.average, Math.round((95 * 100 + 3340 + 1600 + 1500.4 + 400 + 154900) / 101 * 10) / 10); assert.equal(x.games.length, 0); assert.deepEqual([m.games[0].over, m.games[0].late, m.wrong.old], [3, 102, 0])
+  assert.equal(x.inTimePercent, 97.029, '98 of 101 decisions; the 102 answers that were thrown away have their own number'); assert.match(x.trouble.join(' '), /^Only 97\.029 % of the decisions were made within 1\.5 seconds\. The aim is 99\.9 %\.$/)
+  // a decision that was never made was not in time either: the game was ended, or the table began a new hand
+  late(1, 2); late(2); r.event({ code: 'refused:crash', table: 3 }); r.end({}); assert.equal(m.never, 2); assert.equal(m.result().inTimePercent, 95.145); r.end({}); assert.equal(m.never, 2, 'each of them once')
+  late(1, 2); r.event({ code: 'held:too-slow', table: 1 }); assert.equal(m.never, 2, 'the table goes on with the same decision'); r.event({ code: 'held:sync', table: 1 }); assert.equal(m.never, 3); play(1, 100); r.end({}); assert.equal(m.never, 3)
 })
 
 test('actions that are not right are counted, each kind for itself, and good ones never', () => {
@@ -46,10 +60,11 @@ test('actions that are not right are counted, each kind for itself, and good one
 test('what decides: everything but one thing is in order, and that one is told', () => {
   const good = () => { const m = fresh({ tables: 10, played: 4 * HOUR, wanted: 4 * HOUR }), r = m.recorder(10, 0); for (let i = 0; i < 10000; i++) { const d = turn(i, 1, i); r.add(d); r.hand({ table: 1, hand: i, actions: [d] }) } m.minutes = Array.from({ length: 240 }, (_, i) => [1, 50, 90, 40, null, null, 100 + i / 10]); return m }
   const best = good().result(); assert.deepEqual([best.ok, best.complete, best.trouble, best.inTimePercent], [true, true, [], 100]); assert.deepEqual(best.processor, { average: 50, highest: 90 }); assert.equal(best.graphicsCard, null); assert.equal(best.memoryOfProgram.ok, true)
+  const slow = (m, n) => { m.times.set(200, m.times.get(200) - n); m.times.set(1700, n) }      // so many of the decisions took longer than the limit
   const cases = [[(m) => { m.ended = 1 }, /ended without warning 1 time\./], [(m) => { m.stoodStill = 2 }, /stood still 2 times/], [(m) => { m.gone = 1 }, /solver could not be used/], [(m) => { m.wrong.twice = 1 }, /1 action carried out twice/], [(m) => { m.wrong.table = 2 }, /2 actions at a wrong table/], [(m) => { m.wrong.old = 1 }, /older hand/],
-    [(m) => { m.wrong.rules = 1 }, /check of the rules/], [(m) => { m.held = 3 }, /on hold 3 times/], [(m) => { m.tried.save.not = 1 }, /did not go on as it should 1 time/], [(m) => { m.late = 11 }, /Only 99\.89 % of the answers came within 1\.5 seconds\. The aim is 99\.9 %/], [(m) => { m.minutes.forEach((x, i) => { x[6] = 100 + i }) }, /memory of the program grew from 140 to 300 MB/]]
+    [(m) => { m.wrong.rules = 1 }, /check of the rules/], [(m) => { m.held = 3 }, /on hold 3 times/], [(m) => { m.tried.save.not = 1 }, /did not go on as it should 1 time/], [(m) => slow(m, 11), /Only 99\.89 % of the decisions were made within 1\.5 seconds\. The aim is 99\.9 %/], [(m) => { m.never = 11 }, /Only 99\.89 % of the decisions were made within/], [(m) => { m.minutes.forEach((x, i) => { x[6] = 100 + i }) }, /memory of the program grew from 140 to 300 MB/]]
   for (const [change, says] of cases) { const m = good(); change(m); const { ok, trouble } = m.result(); assert.equal(ok, false, String(says)); assert.equal(trouble.length, 1); assert.match(trouble[0], says); assert.match(trouble[0], SENTENCE) }
-  const m = good(); m.late = 10; assert.deepEqual([m.result().ok, m.result().inTimePercent], [true, 99.9], 'ten of ten thousand are allowed')
+  const m = good(); slow(m, 10); assert.deepEqual([m.result().ok, m.result().inTimePercent], [true, 99.9], 'ten of ten thousand are allowed')
 })
 
 test('memory: only half an hour without a break says something, and the longest such time is taken', () => {
@@ -66,8 +81,17 @@ test('the file: everything comes back, also after an end without warning, and no
   cut.goOn(); assert.deepEqual([cut.life, cut.stopped, cut.breaks.length, cut.breaks[0].why], [2, null, 1, stopped.why]); assert.ok(cut.breaks[0].ms >= 0)
   m.stop('You cancelled the test.'); await m.save(file); const kept = Endurance.read(file); assert.deepEqual([kept.ended, kept.stopped.why], [0, 'You cancelled the test.']); kept.goOn(); assert.equal(kept.breaks[0].why, 'You cancelled the test.')
   const text = fs.readFileSync(file, 'utf8'), other = (change) => { const x = JSON.parse(text); change(x.test, x); fs.writeFileSync(file, JSON.stringify(x)); return Endurance.read(file) }
-  assert.ok(other(() => {})); for (const change of [(t, x) => { x.version = 2 }, (t, x) => { x.format = 'x' }, (t) => { t.played = '5' }, (t) => { t.wrong.old = null }, (t) => { t.times = [[1501, 1]] }, (t) => { t.times = null }, (t) => { t.games.pop() }, (t) => { delete t.tried.save }, (t) => { delete t.made }, (t) => { t.rows = {} }]) assert.equal(other(change), null, String(change))
+  assert.ok(other(() => {})); for (const change of [(t, x) => { x.version = 3 }, (t, x) => { x.format = 'x' }, (t) => { t.played = '5' }, (t) => { t.wrong.old = null }, (t, x) => { x.version = 1; t.times = [[1501, 1]] }, (t) => { t.times = [[5]] }, (t) => { t.never = null }, (t) => { t.games[0].over = '1' }, (t) => { t.older = { decisions: 5 } }, (t) => { t.times = null }, (t) => { t.games.pop() }, (t) => { delete t.tried.save }, (t) => { delete t.made }, (t) => { t.rows = {} }]) assert.equal(other(change), null, String(change))
   for (const n of [0, 1, 100, text.length - 1]) { fs.writeFileSync(file, text.slice(0, n)); assert.equal(Endurance.read(file), null) }
+})
+
+test('a file of version 1, from a program that wrote down only the last try of each decision: it comes back, and nothing is claimed that it does not say', async () => {
+  const file = path.join(folder('older'), 'x.json'), m = fresh({ played: 2 * HOUR }), r = m.recorder(3, 2); for (let i = 0; i < 996; i++) whole(r, turn(i, 1, i, 0, { ms: 100 + i % 1000 })); for (let i = 0; i < 4; i++) r.event({ code: 'late:late', table: 1 }); m.games[2].ms = 2 * HOUR; m.stop('You cancelled the test.')
+  const x = JSON.parse(m.text()); assert.equal(x.version, 2); x.version = 1; delete x.test.never; delete x.test.older; for (const g of x.test.games) delete g.over; fs.writeFileSync(file, JSON.stringify(x))
+  const old = Endurance.read(file), a = old.result(), b = m.result(); assert.deepEqual([a.decisions, a.median, a.average, a.p95, a.p99, a.max, a.late, a.hands], [b.decisions, b.median, b.average, b.p95, b.p99, b.max, 4, b.hands], 'everything that was measured is there')
+  assert.deepEqual([a.over, a.lastTryOnly, a.games[0].over, b.over, 'lastTryOnly' in b], [null, 996, null, 0, false]); assert.equal(a.inTimePercent, 99.6, 'as it was told then: 996 of 1,000 answers'); assert.deepEqual(a.trouble, ['Only 99.6 % of the answers came within 1.5 seconds. The aim is 99.9 %.'])
+  // it goes on, is saved and opened again: that a part is from the older program stays known
+  old.goOn(); whole(old.recorder(3, 2), turn(5000, 1, 1, 0, { ms: 3300, tries: 3, lastMs: 300 })); old.stop('You cancelled the test.'); await old.save(file); const c = Endurance.read(file).result(); assert.deepEqual([c.decisions, c.over, c.lastTryOnly, c.max, c.inTimePercent], [997, null, 996, 3300, 99.5])
 })
 
 // ---- playing

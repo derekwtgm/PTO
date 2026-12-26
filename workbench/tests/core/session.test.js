@@ -1,7 +1,7 @@
 'use strict'
 const test = require('node:test'), assert = require('node:assert/strict')
-const { validateConfig, defaults, STEPS, Timing } = require('../../app/service/session.js'), { GameTable } = require('../../app/service/table.js')
-const { FakeSolver, proofs, until, sleep, session, code, state, table, actions, MAX, rnd } = require('./helpers.js')
+const { validateConfig, defaults, STEPS, Timing } = require('../../app/service/session.js'), { GameTable } = require('../../app/service/table.js'), { Refusal, SyncError } = require('../../app/service/errors.js')
+const { FakeSolver, proofs, until, sleep, session, code, state, table, actions, MAX, rnd, replay } = require('./helpers.js')
 
 test('tables open step by step, each step only after the earlier tables have proved themselves', async () => {
   for (const [n, want] of [[1, [1]], [2, [1, 2]], [3, [1, 2, 3]], [7, [1, 2, 4, 6, 7]], [10, STEPS]]) {
@@ -67,7 +67,8 @@ test('a table whose solver is too slow is tried three times and then waits, the 
   s.start({ ...MAX, tables: 4 }); await until(() => state(s) === 'running'); slow = true
   await until(() => table(s, 3).held, 12000); const h = table(s, 3); assert.equal(h.held.code, 'too-slow'); assert.equal(h.status, 'held'); assert.deepEqual([h.stats.late, h.stats.retries], [3, 2]); assert.equal(state(s), 'running'); assert.match(s.view().session.text, /3 tables playing, 1 on hold/)
   const before = [1, 2, 4].map((i) => table(s, i).stats.decisions); await sleep(100); [1, 2, 4].forEach((i, k) => assert.ok(table(s, i).stats.decisions > before[k]))
-  slow = false; const n = h.stats.decisions; s.release(3); await until(() => table(s, 3).stats.decisions > n + 10); assert.equal(s.latency.over, s.view().session.totals.late); assert.ok(s.latency.over >= 3); assert.ok(s.latency.max <= 1500, 'a late answer is never played, so its time is not among those of the decisions'); s.stop()
+  slow = false; const n = h.stats.decisions; s.release(3); await until(() => table(s, 3).stats.decisions > n + 10); assert.equal(s.latency.late, s.view().session.totals.late); assert.ok(s.latency.late >= 3); s.stop()
+  const waited = history.decisions.filter((d) => d.table === 3 && d.tries > 3); assert.equal(waited.length, 1); assert.ok(waited[0].ms >= 4500 && waited[0].lastMs <= 1500 && s.latency.over >= 1 && s.latency.max >= waited[0].ms, 'the decision has waited for the three late answers too, and its time says so'); assert.ok(history.decisions.every((d) => d.lastMs <= 1500), 'a late answer is never played')
   assert.ok(history.events.some((e) => e.code === 'held:too-slow' && e.table === 3))
 })
 
@@ -108,9 +109,65 @@ test('typical and slow decision times are those of the whole session, not of its
   all.sort((a, b) => a - b); const at = (share) => all[Math.ceil(all.length * share) - 1], v = t.view(); assert.equal(t.recent.length, 5)
   assert.ok(Math.abs(v.p50 - at(0.5)) <= 0.5 && Math.abs(v.p95 - at(0.95)) <= 0.5, JSON.stringify([v, at(0.5), at(0.95)])); assert.deepEqual([v.count, v.max, v.last === t.recent.at(-1)], [40000, all.at(-1), true])
   const one = new Timing(); one.add(1500); assert.deepEqual([one.within(0.5), one.within(0.95), one.within(1)], [1500, 1500, 1500]); one.add(0.2); assert.deepEqual([one.within(0.5), one.within(0.95)], [0, 1500])
+  const long = new Timing(), waited = Array.from({ length: 5000 }, () => rnd(3) ? rnd(1500) : rnd(200000)); for (const ms of waited) long.add(ms); waited.sort((a, b) => a - b); for (const share of [0.01, 0.5, 0.6, 0.7, 0.95, 0.99, 1]) assert.equal(long.within(share), waited[Math.ceil(5000 * share) - 1], 'times above the limit too: ' + share); assert.equal(long.over, waited.filter((ms) => ms > 1500).length)
   let slow = true; const { s, history } = session(() => ({ delay: slow ? 60 : 0 })); s.start({ ...MAX, tables: 10 }); await until(() => actions(s) > 700, 30000); slow = false; await until(() => actions(s) > 1000); const { p50 } = s.view().session; s.stop()
   const times = history.decisions.map((d) => d.ms).sort((a, b) => a - b); assert.ok(Math.abs(p50 - times[Math.floor(times.length / 2)]) < 15 && p50 >= 55, p50 + ' and ' + times[Math.floor(times.length / 2)])
   assert.equal(history.ended[0].decisionTimes.count, history.decisions.length); assert.deepEqual(history.ended[0].totals, s.view().session.totals); assert.deepEqual(s.summary(), history.ended[0])
+})
+
+/**
+ * A session with a clock that only the test moves, so that every time is exact. The question of a table waits until the test lets its answer come, or lets it be too late or unusable, so many milliseconds later.
+ * After free(true) all answers come at once and take no time. times(): [ms, tries, lastMs] of the newest decision of a table.
+ */
+function byHand(config) {
+  const by = { now: 5000, free: false }, asked = new Map(), free = (on) => { by.free = on; if (on) { for (const q of asked.values()) q.come(); asked.clear() } }
+  class ByHand extends FakeSolver {
+    decide(q) {
+      const real = super.decide({ ...q, signal: undefined, deadline: performance.now() + 1e6 }); if (by.free || this.state !== 'ready') return real
+      const { seat, hero } = replay(q.wire), { id } = s.view().tables.find((t) => t.status === 'thinking' && t.actor === seat && t.seats[seat].cards.join() === hero.join())
+      return new Promise((resolve, reject) => { const no = (why) => reject(new Refusal(why, 'by hand: ' + why)); q.signal.addEventListener('abort', () => { asked.delete(id); no('aborted') }); asked.set(id, { come: () => resolve(real), no }) })
+    }
+  }
+  const { s, history, solver } = session(null, { solver: new ByHand(), now: () => by.now }), waits = (id) => until(() => asked.has(id), 10000, 'a question of table ' + id)
+  const after = async (id, ms, end) => { await waits(id); by.now += ms; const q = asked.get(id); asked.delete(id); end(q) }, of = (id) => history.decisions.filter((d) => d.table === id)
+  s.start({ ...MAX, ...config })
+  return { s, history, solver, by, free, waits, late: (id, ms) => after(id, ms, (q) => q.no('late')), wrong: (id, ms) => after(id, ms, (q) => q.no('crash')),
+    times: async (id, ms) => { const n = of(id).length; await after(id, ms, (q) => q.come()); await until(() => of(id).length > n); const d = of(id).at(-1); return [d.ms, d.tries, d.lastMs] } }
+}
+const HOUR = 3600000
+
+test('the time of a decision runs from the first question to the action, through all tries', async () => {
+  const { s, history, free, late, wrong, times } = byHand({ tables: 1 })
+  await late(1, 1530); await late(1, 1510); assert.deepEqual(await times(1, 300), [3340, 3, 300], 'two answers came too late, the third one in time'); const shown = table(s, 1).decision; assert.deepEqual([shown.ms, shown.tries], [3340, 3])
+  assert.deepEqual(await times(1, 200), [200, 1, 200], 'the next decision begins from the beginning')
+  assert.deepEqual(s.latency, { count: 2, last: 200, p50: 200, p95: 3340, max: 3340, over: 1, late: 2, limit: 1500, recent: [3340, 200] })
+  await wrong(1, 100); assert.deepEqual(await times(1, 250), [350, 2, 250], 'an answer that cannot be used costs time as well'); await late(1, 1500); assert.deepEqual(await times(1, 1), [1501, 2, 1])
+  assert.deepEqual([s.latency.over, s.latency.late, s.view().session.totals.refused], [2, 3, 1]); free(true); await until(() => history.hands.length); s.stop()
+  assert.deepEqual(history.hands[0].actions.slice(0, 4).map((a) => a.ms), [3340, 200, 350, 1501], 'the record of the hand says the same'); const { totals, decisionTimes: t } = history.ended[0]; assert.deepEqual([t.over, t.late, t.max, totals.late], [2, 3, 3340, 3])
+})
+
+test('while play stands still, the clock of a decision stands still too: pause, a lost solver, a table on hold', async () => {
+  const { s, history, solver, by, free, waits, late, times } = byHand({ tables: 2 })
+  await waits(1); by.now += 200; s.pause(); by.now += HOUR; s.resume(); assert.deepEqual(await times(1, 300), [500, 1, 300], 'what it had waited before the pause counts, the question that was withdrawn is no try')
+  await late(1, 1500); await waits(1); by.now += 100; s.pause(); by.now += HOUR; s.resume(); await waits(1); by.now += 50; s.pause(); by.now += HOUR; s.resume(); assert.deepEqual(await times(1, 300), [1950, 2, 300])
+  await waits(1); solver.state = 'missing'; await late(1, 1500); await until(() => state(s) === 'paused'); assert.equal(s.view().session.reason.code, 'solver-missing'); by.now += HOUR; solver.state = 'ready'; s.resume(); assert.deepEqual(await times(1, 300), [1800, 2, 300], 'the solver was lost for an hour')
+  free(true); await until(() => state(s) === 'running'); free(false)
+  await waits(1); by.now += 250; s.hold(1); by.now += HOUR; s.release(1); assert.deepEqual(await times(1, 300), [550, 1, 300], 'the user held this table')
+  for (let i = 0; i < 3; i++) await late(1, 1500); await until(() => table(s, 1).held); assert.equal(table(s, 1).held.code, 'too-slow'); by.now += HOUR; s.release(1); assert.deepEqual(await times(1, 300), [4800, 4, 300], 'it waited for "Try again"')
+  s.stop(); assert.ok(!history.events.some((e) => e.code === 'asleep' && e.table === 1))
+})
+
+test('the time in which the PC was asleep belongs to no decision, and the history says so; a PC that is only busy has no such excuse', async () => {
+  const { s, history, late, times } = byHand({ tables: 1 }), asleep = () => history.events.filter((e) => e.code === 'asleep')
+  await late(1, HOUR); assert.deepEqual(await times(1, 300), [1800, 2, 300]); assert.deepEqual(asleep().map((e) => [e.table, e.text]), [[1, 'The PC was asleep or did not react for 3599 seconds. This is not counted as time of a decision.']])
+  await late(1, 11000); assert.deepEqual(await times(1, 300), [11300, 2, 300]); assert.equal(asleep().length, 1); s.stop()
+})
+
+test('a decision that never comes leaves nothing for the next one: a new hand after an error, a saved game', async () => {
+  const { s, by, free, late, times, history } = byHand({ tables: 1, mode: 'tournament', stackBB: 100 }); free(true); await until(() => history.hands.length > 1); free(false)
+  await late(1, 1500); s.stop(); const kept = s.saved(); by.now += HOUR; s.start(kept.config, kept); assert.deepEqual(await times(1, 300), [300, 1, 300])
+  await late(1, 1500); const { commit } = GameTable.prototype; GameTable.prototype.commit = () => { throw new SyncError('It did not fit') }; try { await assert.rejects(Promise.race([times(1, 100), until(() => table(s, 1).held).then(() => { throw new Error('held') })]), /held/) } finally { GameTable.prototype.commit = commit }
+  assert.equal(table(s, 1).held.code, 'sync'); s.resume(); assert.deepEqual(await times(1, 300), [300, 1, 300], 'this is another hand'); s.stop()
 })
 
 test('a table that fails its check stops the opening of more tables', async () => {

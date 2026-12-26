@@ -111,7 +111,7 @@ test('a game with "off" is the game in which nothing is known', needs, async () 
   // with the real solver: what is told, but was seen too seldom to count, changes nothing. And what counts does change something.
   const solver = await realSolver(), play = async (over) => { const x = session(null, { solver }); x.s.start({ ...MAX, mode: 'cash', seats: 5, stackBB: 30, tables: 1, players: ['solver', 'calls', 'calls', 'big', 'calls'], ...over }); await until(() => x.history.hands.length >= 24, 60000); x.s.stop(); return x }
   const [off, never, soon] = [await play({ adapt: 'off' }), await play({ adapt: 'own', adaptZ: 5, adaptLeast: 1000 }), await play({ adapt: 'own', adaptZ: 0, adaptLeast: 1 })]
-  const story = (x) => x.history.hands.slice(0, 24).map(plain), told = (x) => x.history.decisions.filter((d) => d.hand <= 24).map(({ id, time, session, ms, solverMs, waitMs, ...d }) => d)
+  const story = (x) => x.history.hands.slice(0, 24).map(plain), told = (x) => x.history.decisions.filter((d) => d.hand <= 24).map(({ id, time, session, ms, tries, lastMs, solverMs, waitMs, ...d }) => d)
   assert.deepEqual(told(never), told(off)); assert.deepEqual(story(never), story(off)); assert.ok(told(off).every((d) => !d.adapted?.length)); assert.equal(table(off.s, 1).habits, null); assert.ok(table(never.s, 1).habits.hands >= 23)
   assert.ok(told(soon).some((d) => d.adapted?.length)); assert.notDeepEqual(told(soon), told(off)); solver.killAll()
 })
