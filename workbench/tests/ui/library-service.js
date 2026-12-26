@@ -32,7 +32,7 @@ function readRange(text) {
 }
 function writeRange(weights) {
   const out = [], single = [], add = (what, w) => { if (w) out.push(what + (w === 1 ? '' : ':' + w)) }, of = KINDS.map((list) => { if (list.every((c) => weights[c] === weights[list[0]])) return weights[list[0]]; for (const c of list) if (weights[c]) single.push([PAIRS[c].map((x) => RANKS[x >> 2] + 'cdhs'[x & 3]).join(''), weights[c]]); return 0 })
-  if (of.every((w) => w === 1)) return 'random'
+  if (of[0] && of.every((w) => w === of[0])) return '100%' + (of[0] === 1 ? '' : ':' + of[0])
   const runs = (line) => { for (let i = 0, j; i < line.length; i = j) { for (j = i + 1; j < line.length && of[line[j]] === of[line[i]];) j++; const [a, b] = [kindName(line[i]), kindName(line[j - 1])]; add(j === i + 1 ? a : i ? a + '-' + b : b + '+', of[line[i]]) } }
   runs(Array.from({ length: 13 }, (_, i) => (12 - i) * 14)); for (const s of ['s', 'o']) for (let h = 12; h > 0; h--) runs(Array.from({ length: h }, (_, i) => numberOf(h, h - 1 - i, s)))
   for (const [what, w] of single) add(what, w); return out.join(', ')

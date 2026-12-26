@@ -68,15 +68,15 @@ const HOW = { learned: ['learned beforehand, an estimate', 'This strategy was le
 export function createExplorer({ tell, online, goTo }) {
   const want = { kind: 'cash', players: 6, depthBB: 100, ante: 'none', position: 'BTN', facing: 'nothing', version: NEWEST }
   let shown = null, view = 'do', group = null, pick = null, mine = null, other = null, picked = []      // shown: { spot, here, strategy (null when cards are missing or the hand is over), notes, … }; pick: the hand that is looked at, { h, c: its pair of cards or null }; mine: the hand of the user; other: the strategy of the other version
-  const asked = newest(), single = newest(); let waiting = 0, job = null, looked = null, visible = false, started = false, cached = {}, had = null
+  const asked = newest(), single = newest(); let waiting = 0, job = null, looked = null, visible = false, started = false, cached = {}, had = null, behind = null      // behind: asks for what the form or the hands of the others say, as long as its answer is not there
 
   // ---- what the solver is asked
 
   const wait = el('p', { class: 'hint', role: 'status' }), problem = el('p', { class: 'problem', role: 'alert', hidden: true }), say = (words) => { put(problem, words); show(problem, !!words) }
-  /** Only the newest question counts: the one before is ended, and so is a chart that is still being made for it. work(signal): { strategy, … }, a place without a decision, or { job } */
+  /** Only the newest question counts: the one before is ended, and so is a chart that is still being made for it. work(signal): { strategy, … }, a place without a decision, or { job }. Hands that are missing for a player are asked for here, where his line can be seen. */
   async function ask(work, then = take, slow = 'The solver is asked …') {
     const now = asked(); say(''); clearTimeout(waiting); waiting = setTimeout(() => put(wait, slow), SOON_MS); if (job) { const { id } = job; job = null; if (online()) post('/api/library/job/cancel', { id }).catch(() => {}) }
-    try { const got = obj(await work(now)); if (now.aborted) return false; if (str(got.job)) { job = { id: got.job, then }; looked = null; clearTimeout(waiting); put(wait, 'This takes longer. How far it is stands at the top.'); enable(); return true } then(got) } catch (e) { if (now.aborted) return false; say(told(e)); clearTimeout(waiting); put(wait, ''); return false }
+    try { if (shown?.strategy) opponents.value(free(shown.here)); const got = obj(await work(now)); if (now.aborted) return false; if (str(got.job)) { job = { id: got.job, then }; looked = null; clearTimeout(waiting); put(wait, 'This takes longer. How far it is stands at the top.'); enable(); return true } then(got) } catch (e) { if (now.aborted) return false; say(told(e)); clearTimeout(waiting); put(wait, ''); return false }
     clearTimeout(waiting); put(wait, ''); return true
   }
   async function follow(library) {
@@ -88,19 +88,21 @@ export function createExplorer({ tell, online, goTo }) {
   const node = (now, spot, here, more = {}) => post('/api/library/node', { spot: { ...spot, ranges: {}, styles: {}, ...opponents.value(free(here)) }, version: version(), ...more }, LONG_MS, now)
   /** Goes to a place of a hand. When a card is missing or the hand is over, there is no strategy. */
   const walk = (spot, then) => ask(async (now) => { const at = obj(await post('/api/library/spot', { spot: { ...spot, ranges: {}, styles: {} } }, undefined, now)); return obj(at.here).status === 'betting' ? node(now, at.spot, at.here) : at }, then)
+  /** The same place with the hands that the others have now. */
+  const again = () => { const { walked: far } = shown; return walk(shown.spot, (got) => { take(got); shown.walked = far }) }
   /** The chart of the form. The lists of the form depend on each other, so they are asked for first. */
-  const chart = () => ask(async (now) => {
+  const chart = () => { behind = chart; return ask(async (now) => {
     const { facing, ...rest } = want, lists = obj(await get('/api/library/chart/options?' + new URLSearchParams(rest), LONG_MS, now))
     fill(lists); if (slow()) return { form: true }
     const got = obj(await get('/api/library/chart?' + new URLSearchParams(want), LONG_MS, now)), given = got.here && Object.keys(opponents.value(free(got.here))).length; return given ? node(now, got.spot, got.here) : got
-  })
-  function take(got) { if (got.form) { draw(); return } if (!got.here) return; if (!arr(got.here.players).length) throw new AppError('damaged', 'This place in a hand cannot be shown. Choose another one.'); const s = obj(got.strategy).shares ? got.strategy : null; shown = { ...got, strategy: s }; cached = {}; other = null; group = null; picked = []; pick = pick || mine !== null ? { h: pick?.h ?? mine, c: null } : null; forget(); if (!s || (/^worth/.test(view) && !s.values) || (/^range/.test(view) && !obj(s.ranges)[view.slice(6)]) || view === 'other') view = 'do'; if (s) keeper.set(got, str(got.words, 'Strategy'), opponents.words(free(got.here))); draw() }
+  }) }
+  function take(got) { behind = null; if (got.form) { draw(); return } if (!got.here) return; if (!arr(got.here.players).length) throw new AppError('damaged', 'This place in a hand cannot be shown. Choose another one.'); const s = obj(got.strategy).shares ? got.strategy : null; shown = { ...got, strategy: s }; cached = {}; other = null; group = null; picked = []; pick = pick || mine !== null ? { h: pick?.h ?? mine, c: null } : null; forget(); if (!s || (/^worth/.test(view) && !s.values) || (/^range/.test(view) && !obj(s.ranges)[view.slice(6)]) || view === 'other') view = 'do'; if (s) keeper.set(got, str(got.words, 'Strategy'), opponents.words(free(got.here))); draw() }
 
   // ---- the form for a chart
 
   const select = (id, items) => el('select', { id }, items.map(([v, w]) => el('option', { value: v }, w))), kind = select('chart-kind', [['cash', 'Cash game'], ['tournament', 'Tournament']]), players = select('chart-players', [2, 3, 4, 5, 6, 7, 8].map((n) => [n, n + ' players'])), ante = select('chart-ante', [['none', 'No ante'], ['each', 'Everybody pays 0.1 BB'], ['big', 'The big blind pays 1 BB']])
   const depth = el('input', { type: 'text', id: 'chart-depth', inputmode: 'decimal', autocomplete: 'off', maxlength: '6' }), depths = el('div', { class: 'row', role: 'group', 'aria-label': 'Usual stacks' }, [10, 20, 40, 100, 200].map((n) => button(String(n), () => { depth.value = n; change() }, { 'data-depth': n, 'aria-label': n + ' big blinds' }))), position = el('select', { id: 'chart-position' }), where = el('p', { class: 'hint' }), before = el('select', { id: 'chart-before' }), solver = select('chart-version', [...LEARNED.map((v) => [v, v === NEWEST ? v + ', the newest' : v]), ['5.39', '5.39, takes half a minute']])
-  const make = button('Calculate this chart', () => press(make, () => ask((now) => get('/api/library/chart?' + new URLSearchParams(want), LONG_MS, now)), say), { id: 'chart-make', class: 'btn go', 'data-busy': 'Starting' }), slowly = el('p', { class: 'hint' }), form = el('fieldset', { class: 'chart-form' }, field('Kind of game', kind), field('Players', players), el('div', {}, field('Stack of everybody, in BB', depth), depths), field('Ante', ante), field('Who has to act', position), where, field('What has happened before', before), field('Solver', solver), slowly, make)
+  const make = button('Calculate this chart', () => press(make, () => (read() ? ask((now) => get('/api/library/chart?' + new URLSearchParams(want), LONG_MS, now)) : depth.focus()), say), { id: 'chart-make', class: 'btn go', 'data-busy': 'Starting' }), slowly = el('p', { class: 'hint' }), form = el('fieldset', { class: 'chart-form' }, field('Kind of game', kind), field('Players', players), el('div', {}, field('Stack of everybody, in BB', depth), depths), field('Ante', ante), field('Who has to act', position), where, field('What has happened before', before), field('Solver', solver), slowly, make)
   const slow = () => want.version === '5.39' || /(^|, )push$/.test(want.facing)
   const goals = el('select', { id: 'chart-prizes', 'aria-describedby': 'chart-goal' }), goal = el('p', { class: 'hint', id: 'chart-goal' }), aims = prizeFields('chart-own'), goalField = field('Prizes', goals); options(goals, GOALS); form.firstChild.after(goalField, goal, aims.node)
   /** What is played for goes along as text, and only when there is something. Own numbers begin with those that counted before. */
@@ -109,11 +111,13 @@ export function createExplorer({ tell, online, goTo }) {
     show(goalField, paid); show(goal, paid); show(aims.node, x === 'own'); put(goal, goalWords(x, seats)); const text = x === 'own' ? { prizes: aims.prizes.value.trim(), others: aims.others.value.trim() } : x ? goalText(x, seats, stackBB) : {}
     for (const k of ['prizes', 'others']) if (text[k]) want[k] = text[k]; else delete want[k]
   }
-  function change() {
-    const n = Number(depth.value.replace(',', '.')), good = n >= 1 && n <= 1000; attr(depth, 'aria-invalid', good ? null : 'true'); if (!good) { say('Write a stack from 1 to 1,000 big blinds.'); return }
+  /** What stands in the form now is what is wanted, or nothing is calculated. */
+  function read() {
+    const n = Number(depth.value.replace(',', '.')), good = n >= 1 && n <= 1000; attr(depth, 'aria-invalid', good ? null : 'true'); if (!good) { say('Write a stack from 1 to 1,000 big blinds.'); return false }
     const now = Number(players.value), of = (x) => SEATS[x].split(' '), seats = of(now), at = position.value || want.position, late = of(want.players).reverse().indexOf(at); if (now !== want.players) opponents.clear()
-    Object.assign(want, { kind: kind.value, players: now, depthBB: n, ante: ante.value, position: seats.includes(at) ? at : seats[Math.max(0, seats.length - 1 - late)], facing: before.value || want.facing }); aim(now, n); chart()      // a position that is not there any more: the one that acts as late
+    Object.assign(want, { kind: kind.value, players: now, depthBB: n, ante: ante.value, position: seats.includes(at) ? at : seats[Math.max(0, seats.length - 1 - late)], facing: before.value || want.facing }); aim(now, n); return true      // a position that is not there any more: the one that acts as late
   }
+  const change = () => { if (read()) chart() }
   form.addEventListener('change', (e) => { if (e.target !== solver) { change(); return } want.version = solver.value; if (shown && arr(shown.spot?.actions).length && shown.walked && LEARNED.includes(want.version)) walk(shown.spot, (got) => { take(got); shown.walked = true }); else chart() })
   /** The lists of the form. What was chosen stays when it still exists; else the nearest is taken. */
   function fill({ positions, position: at, facing }) {
@@ -140,7 +144,8 @@ export function createExplorer({ tell, online, goTo }) {
   }
   /** Another thing to look at in the same place. What is not there yet is asked for. */
   function look(to) {
-    const now = view, s = shown.strategy, failed = (yes) => { if (!yes && view === to) { view = now; draw() } }; view = to
+    const now = view, s = shown.strategy, failed = (yes) => { if (!yes && view === to) { view = now; draw() } }
+    if (behind && ((/^worth/.test(to) && !s.values) || (to === 'other' && !other))) { behind().then(() => (behind || !sees.querySelector('[value="' + to + '"]') ? draw() : look(to))); return } view = to      // other hands were chosen a moment ago: their strategy comes first
     if (/^worth/.test(to) && !s.values) ask((end) => node(end, shown.spot, shown.here, { values: true }), (got) => { const { walked: far } = shown; take(got); shown.walked = far; view = to; draw() }, 'What every hand is worth is calculated. This can take half a minute.').then(failed)
     else if (to === 'other' && !other) ask((end) => node(end, shown.spot, shown.here, { version: rival() }), (got) => { other = obj(got.strategy).shares ? got.strategy : null; draw() }).then(failed)
     else draw()
@@ -151,7 +156,7 @@ export function createExplorer({ tell, online, goTo }) {
 
   const handHead = el('div', { class: 'one-kind' }), handTitle = el('h3'), handWords = el('span', { class: 'hint' }), isMine = button('This is my hand', () => { mine = mine === pick.h ? null : pick.h; draw() }, { 'aria-pressed': 'false', id: 'explorer-mine' }), handRows = el('ul', { class: 'hand-shares' }), cardsList = el('ul', { class: 'pairs-of-cards', 'aria-label': 'The pairs of cards of this hand' }), result = new Result(), calculate = button('Calculate this hand', () => press(calculate, one, say), { 'data-busy': 'Calculating', id: 'explorer-hand' }), handHint = el('p', { class: 'hint' }), handBox = el('section', { class: 'this-hand', 'aria-label': 'One hand' }, handHead, handHint, handRows, cardsList, el('div', { class: 'row' }, calculate, isMine), result.node)
   handHead.append(handTitle, handWords)
-  const groups = el('ul', { class: 'groups', 'aria-label': 'Groups of hands' }), people = el('ul', { class: 'holders', 'aria-label': 'What the players can have' }), opponents = createOpponents({ styles: false, changed: () => { const { walked: far } = shown; walk(shown.spot, (got) => { take(got); shown.walked = far }) } }), given = el('details', { class: 'as-table' }, el('summary', {}, 'Give the others hands of your choice'), opponents.node)
+  const groups = el('ul', { class: 'groups', 'aria-label': 'Groups of hands' }), people = el('ul', { class: 'holders', 'aria-label': 'What the players can have' }), opponents = createOpponents({ styles: false, changed: () => { if (behind !== chart) behind = again; behind() } }), given = el('details', { class: 'as-table' }, el('summary', {}, 'Give the others hands of your choice'), opponents.node)
   const solve = button('Solve this river', () => ask((now) => node(now, shown.spot, shown.here, { solved: true, values: true }), walked, 'The river is solved …'), { id: 'explorer-solve', class: 'btn go' }), solveHint = el('p', { class: 'hint' }), study = button('Open "Solver study"', () => goTo('study'), { id: 'explorer-study' }), full = el('div', { class: 'river-box' }, solveHint, el('div', { class: 'row' }, solve, study)), why = el('p', { class: 'hint' }), notes = el('p', { class: 'hint' }), keeper = createKeeper({ tell, online, where: 'It is kept. You find it in the part "Review", under "Calculations".' })
   const side = el('section', { class: 'panel explorer-side', 'aria-label': 'About this place' }, el('div', { class: 'scroll' }, handBox, full, el('section', {}, el('h3', {}, 'Groups of hands'), groups), el('section', {}, el('h3', {}, 'What the players can have'), people, given), el('section', {}, el('h3', {}, 'Where the numbers come from'), why, notes, keeper.node)))
   const seesLine = el('div', { class: 'explorer-head' }, source, el('label', { class: 'own' }, 'The square shows', sees)), middle = el('section', { class: 'panel explorer-square', 'aria-label': 'The strategy' }, el('div', { class: 'scroll' }, el('div', { class: 'range-head' }, heading, chips), wayLine, problem, wait, onward, seesLine, meaning, matrix.node, choose, ended))
@@ -248,7 +253,7 @@ export function createExplorer({ tell, online, goTo }) {
     node: part,
     /** { calculation }: a chart or a strategy that was kept. { id, step }: a decision of a hand in the library. { spot }: any place of a hand. */
     open(what) {
-      const { calculation, id, step, spot } = obj(what); started = true; view = 'do'
+      const { calculation, id, step, spot } = obj(what); started = true; view = 'do'; behind = null; opponents.clear()      // nobody gave the players of this hand any hands yet
       if (!before.options.length && !str(calculation)) get('/api/library/chart/options?' + new URLSearchParams({ ...want, facing: 'nothing' })).then((lists) => { if (!before.options.length) fill(obj(lists)) }).catch(() => {})      // a hand was opened before any chart: the form for the charts gets its lists too
       const mark = (got) => { walked(got); const own = arr(obj(got.here).cards); if (own.length === 2) { mine = kindOf(...own); pick = { h: mine, c: null } } draw() }
       if (str(calculation)) ask((now) => get('/api/library/calculation?' + new URLSearchParams({ id: calculation }), undefined, now), (got) => { const { ask: from } = got; if (got.what === 'chart' && from) { Object.assign(want, Object.fromEntries(Object.keys(want).filter((k) => from[k] !== undefined).map((k) => [k, from[k]]))); reset(from); ask(async (now) => { fill(obj(await get('/api/library/chart/options?' + new URLSearchParams({ ...want, facing: 'nothing' }), LONG_MS, now))); return got }, (x) => { take(x); draw() }) } else walked(got) })

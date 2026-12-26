@@ -20,7 +20,7 @@ test('every usual way to write hands', () => {
     if (want === null) { assert.throws(() => names(text), { code: 'bad-range' }); continue }
     assert.deepEqual(names(text), list(want), text)
   }
-  assert.equal(R.readRange('random').hands, 1326); assert.equal(R.readRange('ANY').text, 'random'); assert.equal(R.readRange('100%').hands, 1326); const combos = (text) => R.readRange(text).weights.flatMap((w, c) => (w ? [R.cardsOf(c).map(R.nameOfCard).join('') + (w === 1 ? '' : ':' + w)] : []))
+  for (const all of ['100%', 'random', 'ANY', 'all', '22+ 32s+ 32o+ 100%']) { assert.equal(R.readRange(all).hands, 1326); assert.equal(R.readRange(all).text, '100%') } assert.equal(R.readRange('random:0.5').text, '100%:0.5'); assert.equal(R.readRange('100%:0.5').hands, 663); const combos = (text) => R.readRange(text).weights.flatMap((w, c) => (w ? [R.cardsOf(c).map(R.nameOfCard).join('') + (w === 1 ? '' : ':' + w)] : []))
   assert.deepEqual(combos('AhKd'), ['AhKd']); assert.deepEqual(combos('KdAh:.25 2♣2♦'), ['2d2c', 'AhKd:0.25']); assert.deepEqual(combos('AhKd:50%, 3s2s:33.3%'), ['3s2s:0.333', 'AhKd:0.5']); assert.deepEqual(combos('AhKd:75'), ['AhKd:0.75']); assert.deepEqual(combos('AhKd:1'), ['AhKd']); assert.deepEqual(combos('AhKd@0.5 AsKs=1'), ['AhKd:0.5', 'AsKs'])
   // what comes later counts more
   const x = R.readRange('QQ+:0.5, KK, AhAd:0'); assert.deepEqual([x.classes[168], x.classes[154], x.classes[140]], [0.417, 1, 0.5]); assert.equal(x.hands, 11.5); assert.equal(x.percent, 0.9); assert.equal(x.weights.length, 1326); assert.equal(x.classes.length, 169)
@@ -41,7 +41,7 @@ test('weights to text and back: the same weights, for thousands of chance ranges
     if (how < 3) { for (let c = 0; c < 169; c++) if (luck.below(how + 2) === 0) { const x = how === 2 ? luck.of(values) : 1; for (const k of R.MEMBERS[c]) w[k] = x } } else if (how === 3) { for (let n = luck.below(40); n > 0; n--) w[luck.below(1326)] = luck.of(values) } else { const x = luck.of(values), from = luck.below(1326); for (let k = from; k < 1326; k++) w[k] = x; for (let n = luck.below(9); n > 0; n--) w[luck.below(1326)] = 0 }
     longest = Math.max(longest, check(w).length)
   }
-  assert.ok(longest > 300); check(Array(1326).fill(0.7)); check(Array(1326).fill(0)); assert.equal(R.writeRange(Array(1326).fill(1)), 'random'); assert.equal(R.writeRange(Float64Array.from({ length: 1326 }, (_, c) => (c > 1300 ? 1.7 : NaN))).length > 5, true); const chance = check(Array.from({ length: 1326 }, () => luck.below(1000) / 1000)); assert.ok(chance.length < 40000, String(chance.length))
+  assert.ok(longest > 300); check(Array(1326).fill(0.7)); check(Array(1326).fill(0)); assert.equal(R.writeRange(Array(1326).fill(1)), '100%'); assert.equal(R.writeRange(Float64Array.from({ length: 1326 }, (_, c) => (c > 1300 ? 1.7 : NaN))).length > 5, true); const chance = check(Array.from({ length: 1326 }, () => luck.below(1000) / 1000)); assert.ok(chance.length < 40000, String(chance.length))
   for (const [text, tidy] of [['AKs AQs AJs ATs', 'ATs+'], ['A5s A4s A3s A2s', 'A5s-A2s'], ['54s 65s 76s', '76s-54s'], ['65s 76s', '76s, 65s'], ['KQo,AKs , 22+', '22+, AKs, KQo'], ['QQ,JJ', 'QQ-JJ'], ['AKs, AhKh:0', 'AKs, AhKh:0'], ['AKo:0.5', 'AKo:0.5'], ['AhKh,AsKs', 'AsKs, AhKh'], ['T9s-T7s', 'T7s+'], ['22+, 22+:0.5', '22+:0.5'], ['99-22, A9s+, 99-22', '99-22, A9s+']]) assert.equal(R.readRange(text).text, tidy, text)
 })
 
