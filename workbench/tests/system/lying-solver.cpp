@@ -16,6 +16,15 @@
 #include <io.h>
 #include <process.h>
 
+// The app may end this program at any moment, also while it is starting the real solver. Then the real one has to go, too: left alone it would wait
+// for ever, and the test would take it for a solver that went on after the emergency stop. A job ends everything in it together with this program.
+static void together() {
+  const HANDLE job = CreateJobObjectW(nullptr, nullptr);
+  JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits{};
+  limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+  if (job && SetInformationJobObject(job, JobObjectExtendedLimitInformation, &limits, sizeof limits)) AssignProcessToJobObject(job, GetCurrentProcess());
+}
+
 // Starts the real solver with the same question on its standard input, and reads what it writes.
 static int real(int argc, char** argv, std::string& out) {
   std::wstring me(32768, L'\0');
@@ -43,8 +52,12 @@ static int real(int argc, char** argv, std::string& out) {
   return code;
 }
 #else
+#include <csignal>
+#include <sys/prctl.h>
 #include <sys/wait.h>
 #include <unistd.h>
+
+static void together() {}  // see real()
 
 static int real(int, char** argv, std::string& out) {
   char me[4096];
@@ -53,8 +66,10 @@ static int real(int, char** argv, std::string& out) {
   const std::string program = std::string(me, size_t(length)) + "-real";
   int ends[2];
   if (pipe(ends)) return 90;
-  const pid_t child = fork();
+  const pid_t parent = getpid(), child = fork();
   if (child == 0) {
+    prctl(PR_SET_PDEATHSIG, SIGKILL);  // it ends together with this program
+    if (getppid() != parent) _exit(93);
     dup2(ends[1], 1);
     close(ends[0]);
     close(ends[1]);
@@ -76,6 +91,7 @@ int main(int argc, char** argv) {
   if (lot == 2) { std::puts("no answer"); return 0; }
   if (lot == 3) { std::this_thread::sleep_for(std::chrono::seconds(4)); return 0; }  // much too late
   std::string text;
+  together();
   const int code = real(argc, argv, text);
   if (code) return code;
   if (lot == 4 || lot == 5) text = std::regex_replace(text, std::regex("\"id\":[0-9]+"), "\"id\":1");                       // an answer to another question
