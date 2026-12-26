@@ -92,7 +92,7 @@ test('Setup is a 64-bit program without administrator rights, with our version, 
 })
 
 test('only expected kinds of files, and no script that Windows would run', () => {
-  for (const rel of Object.keys(inProgram)) assert.match(rel, /^(EightMax Workbench\.exe|READ ME FIRST\.txt|User Manual\.pdf|repair\.dat|app\/(build|package)\.json|app\/runtime\/(node\.exe|LICENSE|PROVENANCE\.json)|app\/solver\/(mwcli\.exe|live54[01]\.dat|EightMax\.exe|README\.txt)|app\/engine\/[\w-]+\.(js|txt)|app\/service\/(platforms\/)?[\w-]+\.js|app\/ui\/[\w/-]+\.(html|css|js|svg|png|ico|woff2))$/)
+  for (const rel of Object.keys(inProgram)) assert.match(rel, /^(EightMax Workbench\.exe|READ ME FIRST\.txt|User Manual\.pdf|repair\.dat|app\/(build|package)\.json|app\/runtime\/(node\.exe|LICENSE|PROVENANCE\.json)|app\/solver\/(mwcli\.exe|live54[01]\.dat|EightMax\.exe|README\.txt)|app\/engine\/[\w-]+\.(js|txt)|app\/service\/((platforms|library)\/)?[\w-]+\.js|app\/ui\/[\w/-]+\.(html|css|js|svg|png|ico|woff2))$/)
   for (const rel of [...Object.keys(inProgram), ...list(unpacked.source)]) assert.ok(!SCRIPT.test(rel), rel)
 })
 
@@ -120,8 +120,9 @@ test('READ ME FIRST.txt is readable everywhere, true, and promises nothing', () 
   const text = read(program, 'READ ME FIRST.txt').toString('latin1'), page = read(program, 'app/ui/index.html').toString().replaceAll('&amp;', '&')
   assert.ok(!/[^\r\n\x20-\x7e]/.test(text) && !/(^|[^\r])\n/.test(text) && text.split('\r\n').every((l) => l.length < 80))
   for (const name of ['Check & repair', 'Bot platforms', 'Help', 'Open log folder', 'Start']) { assert.ok(text.includes(name), name); assert.ok(page.includes(name), 'the dashboard has "' + name + '"') }
-  const onDisk = Object.keys(inProgram).reduce((sum, rel) => sum + fs.statSync(path.join(program, rel)).size, 0) + fs.statSync(h.released('-portable.zip')).size
-  assert.ok(text.includes('about 1 GB') && onDisk < 500e6, 'the program, its ZIP and what it saves need less than the text says')
+  // Setup unpacks everything into a second place first, with 20 MB to spare in both (setup.nsi, CheckFolder); the manual says the same number (docs/manual/build.js)
+  const onDisk = Object.keys(inProgram).reduce((sum, rel) => sum + fs.statSync(path.join(program, rel)).size, 0), room = Math.ceil(2 * (onDisk / 1e6 + 20) / 1000)
+  assert.ok(text.includes('about ' + room + ' GB of free space'), 'Setup needs ' + room + ' GB, and the text says it'); assert.ok(onDisk < 1e9, 'Check & repair says: less than 1 GB')
   for (const rel of ['READ ME FIRST.txt', ...Object.keys(inProgram).filter((r) => /^app\/ui\//.test(r))]) assert.doesNotMatch(read(program, rel).toString(), /\bGTO\b|\boptimal\b|\bunbeatable\b|\bguaranteed? (win|profit)/i, rel)
 })
 

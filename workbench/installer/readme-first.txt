@@ -5,7 +5,7 @@ solver decided at every seat, and why. You can also take a seat and play
 against it, keep hands in a study library, have them reviewed, and train.
 No money, no account, no other people.
 
-You need Windows 10 or Windows 11 (64-bit) and about 1 GB of free space. You
+You need Windows 10 or Windows 11 (64-bit) and about 2 GB of free space. You
 do not need any other program and no administrator password.
 
 

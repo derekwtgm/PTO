@@ -646,8 +646,9 @@ struct Live {
     };
     game.build(board, start, seats, r, way, worth_, habit, q.also); if (game.here < 0 || !game.side[0].n || !game.side[1].n) return false;
     const double size_ = double(game.nodes.size() + game.ends.size() / 2) * double(game.side[0].n + game.side[1].n), scale = q.effort <= 0 ? .4 : q.effort == 1 ? .7 : q.effort == 2 ? 1 : q.effort == 3 ? 3 : 10;
-    x.shift = money.on ? x.base[0] : start.stack[me] - table.stack[me]; const int first = int(std::clamp(1.8e7 / size_, 60., 250.) * scale), last = std::max(first, std::min(4 * first, int(7.2e7 / size_ * scale))); game.learn(first / 2); if (!game.answers(0, x.share, x.value)) return false; const int h = hand < 0 ? -1 : game.find(0, hand);
-    for (int until = first;; until = std::min(2 * until, last)) {      // large games need more rounds, most do not; and sometimes our own hand is not settled yet, though the whole is
+    x.shift = money.on ? x.base[0] : start.stack[me] - table.stack[me]; const int first = int(std::clamp(1.8e7 / size_, 60., 250.) * scale), last = q.effort < 2 ? first : std::max(first, std::min(4 * first, int(7.2e7 / size_ * scale))); game.learn(first / 2); if (!game.answers(0, x.share, x.value)) return false; const int h = hand < 0 ? -1 : game.find(0, hand);
+    // Large games need more rounds, most do not; and sometimes our own hand is not settled yet, though the whole is. With less effort than usual nothing is added: such a question comes again because its answer was late.
+    for (int until = first;; until = std::min(2 * until, last)) {
       x.half.swap(x.value); game.learn(until - game.rounds); if (!game.answers(0, x.share, x.value)) return false; x.gap = game.missing(); if (until >= last) return true;
       double most = -1e30, mean = 0; if (h >= 0) { for (size_t i = size_t(h); i < x.value.size(); i += size_t(game.side[0].n)) { most = std::max(most, double(x.value[i])); mean += double(x.share[i]) * double(x.value[i]); } mean = most - mean; } if (x.gap <= tuning.gap && !(mean > tuning.gap)) return true;
     }

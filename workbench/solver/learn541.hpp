@@ -51,7 +51,16 @@ struct Memory {
     void* p = mmap(nullptr, bytes(most), PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0); if (p == MAP_FAILED) fail("no memory"); madvise(p, bytes(most), MADV_HUGEPAGE); cell = static_cast<float*>(p);
   }
   Memory(const Memory&) = delete;
-  ~Memory() { munmap(cell, bytes(most)); }
+  ~Memory() { if (file) munmap(file, inFile); else munmap(cell, bytes(most)); }
+  void* file = nullptr; size_t inFile = 0;
+  /** Looks into a file without loading it, only for reading: so a strategy can be written while the learning goes on and needs the main memory for itself. */
+  bool view(const std::string& name) {
+    FILE* f = std::fopen(name.c_str(), "rb"); if (!f) return false; char m[8]; double head[5];
+    bool ok = std::fread(m, 1, 8, f) == 8 && !std::memcmp(m, "EM541M4\n", 8) && std::fread(head, 8, 5, f) == 5 && int(head[4]) == SITUATIONS && std::fread(at.get(), 4, SITUATIONS, f) == SITUATIONS;
+    const size_t first = 48 + size_t(SITUATIONS) * 4; if (ok) { inFile = first + bytes(int64_t(head[3])); ok = !std::fseek(f, 0, SEEK_END) && size_t(std::ftell(f)) >= inFile; } if (!ok) { std::fclose(f); return false; }
+    munmap(cell, bytes(most)); file = mmap(nullptr, inFile, PROT_READ, MAP_SHARED, fileno(f), 0); std::fclose(f); if (file == MAP_FAILED) fail("cannot map the memory");
+    cell = reinterpret_cast<float*>(static_cast<char*>(file) + first); minutes = head[0]; deals = head[1]; visits = head[2]; count = int64_t(head[3]); return true;
+  }
   static size_t bytes(int64_t pieces) { return size_t(pieces) * UNIT * sizeof(float); }
   static int size(int s) { return (2 * groupsIn(s) * bits(choices(s)) + UNIT - 1) / UNIT; }
   float* where(int64_t piece) const { return cell + piece * UNIT; }

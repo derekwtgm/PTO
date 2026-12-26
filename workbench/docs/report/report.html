@@ -86,23 +86,25 @@
     <tr><td>Works without a graphics card; is one worth it?</td><td class="check">Check on your PC</td><td>The tables, the live solver and the learning use only the processor, so the app needs no card. Only Solver study can use one, for the flop and the turn between two players. Nobody has measured yet whether that is faster, because no computer here has a card. New on the page "Check &amp; repair": <b>Compare graphics card and processor</b> calculates the same with both and tells you on your PC whether the results agree and which one was faster. It was tested only with a stand-in for the card.</td></tr>
     <tr><td>One Setup file, no other software</td><td class="done">Done</td><td>Setup [[size.setup]], portable ZIP [[size.portable]]. Larger than 6.13 because the strategy is larger.</td></tr>
     <tr><td>Saved games, settings, history of 6.13</td><td class="done">Done</td><td>They stay and can be used.</td></tr>
-    <tr><td>Everything that worked before</td><td class="done">Done</td><td>No function was taken out. The bot interface now asks solver 5.41 first, then 5.40 and 5.39 when that cannot answer; nothing else about it was changed. It was tried with the stand-in only, not with the real service.</td></tr>
+    <tr><td>Everything that worked before</td><td class="done">Done</td><td>No function was taken out. The bot interface now asks solver 5.41 first, then 5.40 and 5.39 when that cannot answer, and it times a decision like the tables do; nothing else about it was changed. It was tried with the stand-in only, not with the real service.</td></tr>
   </table>
 </section>
 
 <section>
   <h2>How well does the solver play?</h2>
-  <p>[[best.words]] That number is a lower limit: a longer search finds more. It is about the learned strategy alone, without what is calculated at the table.</p>
+  <p>[[best.words]] That number is a lower limit: a longer search finds more, and the search puts hands and situations into the same groups as the solver, so somebody who looks more closely could win more. It is about the learned strategy alone, without what is calculated at the table.</p>
   <p><b>Matches.</b> Every deal was played twice with the same cards, the second time with the seats exchanged.</p>
   [[table.short]]
   <p>Big blinds per 100 hands that the first one wins from the second one. The number after ± is the range of chance (95 %); in tables with prizes it is percent of the prize money:</p>
   [[table.versions]]
   <p>[[compare.words]] [[reference.words]]</p>
   <p><b>What the calculation and the adjusting bring.</b> [[layers.words]]</p>
+  <p><b>Where the calculation did worse than the learned strategy.</b> You asked to find out why. Three causes are corrected: raises that were never learned looked too good, the first all-in of a careful player was taken for weak, and choices that lose for certain were tolerated (section 5 tells more). One cause stays: as long as nothing is known about somebody, the solver assumes that they play sensibly. Against somebody who calls everything or raises with anything that is wrong for the first hands, and then the calculation can cost more than it brings. The comparison report shows it for every opponent: before somebody is known, over a whole session, and after it.</p>
   <p><b>What got worse.</b></p>
   [[table.worse]]
   <p><b>How it plays.</b> Practice hands in the app, four tables, the same cards for all three versions:</p>
   [[table.plays]]
+  <p><b>Plays from poker books.</b> [[textbook.plays]] plays on which the usual books agree were judged by the study library; the validation report has the list. [[textbook.mistakes]]</p>
   <p><b>What this does not show:</b> how it does against strong players. I have none here. The opponents in these matches are the older versions and simple programs with a fixed style.</p>
 </section>
 
@@ -130,6 +132,10 @@
     <li><b>The adjusting went the wrong way for players who only call.</b> The more somebody had called, the weaker the solver took the first all-in of this player, and it called with nearly anything. Now a rare all-in stays as strong as it is.</li>
     <li><b>Choices that lose for certain.</b> Before the flop the solver tolerated large differences, because its values there are estimates. It did so even where the value was exact, and called an all-in with king and nine that it knew would lose. Corrected.</li>
     <li><b>Aces were thrown away.</b> After two or three all-ins before the flop, the learned strategy itself folded two aces in up to 47 of 100 cases when prizes counted, because such hands hardly ever came up while it learned. Now one deal of eight is learned at a table with wild players, and a check looks at it.</li>
+    <li><b>The emergency stop could be late.</b> A browser keeps at most six connections to the app. While the study library waited for five long answers, none was left for the red button. Now what stops or steers the game always has one of its own, and the app ends a calculation as soon as nobody waits for it any more.</li>
+    <li><b>Decision times looked better than they were.</b> When an answer came too late, the question was asked again, and only the last try was timed. Now the clock runs from the moment a table needs a decision until it has one. In the runs without late answers nothing changes; the record says which older numbers were too good.</li>
+    <li><b>Tournament charts were cash game charts.</b> A chart for a tournament was calculated as if only chips counted. Now you choose the prizes and the players at other tables, and the chart counts with them.</li>
+    <li><b>Good plays were called big mistakes.</b> The review trusted its own calculation too much: an ordinary raise with two aces was a "Big mistake". Now a choice that the learned strategy makes itself in one of ten cases or more is a small mistake at most, and plays from poker books are part of the validation.</li>
     <li><b>Independent checks.</b> Separate AI reviewers, who had not written the code, went through the learning, the calculation at the table, the study library and the service with programs of their own. The faults they could show are corrected, with tests. Besides the points above: careless answers on the river after unusual bets; cards of players who had folded were taken as unknown; one odd hand in a text ended the whole import; the review called clear mistakes "can be chance".</li>
   </ul>
 </section>
@@ -152,7 +158,8 @@
   <h2>Remaining limits</h2>
   <ul>
     <li><b>The solver</b> is measured, not proven. It puts similar hands and situations together, and that alone leaves mistakes that more learning does not remove. With three and more players nobody has a proof.</li>
-    <li><b>It likes to just call</b> the big blind when it is the first to play a hand, where most strong players raise. What that costs is not known on its own; it is part of the numbers in section 3.</li>
+    <li><b>It likes to just call</b> the big blind when it is the first to play a hand, where most strong players raise, even with two aces. What that costs is not known on its own; it is part of the numbers in section 3.</li>
+    <li><b>In the first hands against wild players and callers</b> the calculation can still do worse than the learned strategy alone, until the solver has noticed how they play.</li>
     <li><b>Somebody who only gives up a little too often</b> is hardly ever noticed within 300 hands. The solver then plays its usual strategy against such a player.</li>
     <li><b>Never tested on your PC:</b> Windows 11, the SmartScreen message, the RTX 4060 Ti, a 4K display, 24 processor cores.</li>
     <li><b>The bot interface</b> (Open Poker, virtual chips) was never connected to the real service. [[platform.words]]</li>

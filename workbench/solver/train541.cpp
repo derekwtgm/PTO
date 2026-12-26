@@ -121,17 +121,45 @@ static void write(const std::string& tables, const std::string& equity, const st
     std::fill(others.begin(), others.end(), 0.); const uint8_t mask = choices(s); const int n = groupsIn(s) * bits(mask);
     near_(s, true, false, [&](int e, int x) { if (s < PRE && e >= 9) return; const Block y = choices(x) == mask ? m.find(x) : Block(); if (!y) return; const double w = std::exp2(-double(e) / 2); const float* u = y.used(0); for (int i = 0; i < n; i++) others[size_t(i)] += w * u[i]; });      // the number of the spot before the flop is no scale
   };
+  /** Before the flop a situation that came up only a few times was played evenly at first, because nothing was known yet, and that is still a large part of its average: so two aces were folded in raise wars that hardly
+   *  ever happen. The fewer times a group of hands was there, the more it therefore leans on what similar ones have learned, up to WIDE times for each minute of learning. First on the same spot at the other depths, with other
+   *  antes, with a little more or less risk and against a raise of the next size, the nearer the more. */
+  const double WIDE = std::getenv("WIDE") ? std::atof(std::getenv("WIDE")) : 3; long untaught = 0;
+  const auto wide = [&](const Memory& m, int s) {
+    std::fill(others.begin(), others.end(), 0.); const uint8_t mask = choices(s); const int n = CLASSES * bits(mask), risk = s / PRE_CHIPS, in = s % PRE_CHIPS, ante = in % ANTES, depth = in / ANTES % DEPTHS, spot = in / ANTES / DEPTHS;
+    int first = spot, last = spot, x = spot; const int part[4] = { LIMP, ONCE, TWICE, THRICE }, each[4] = { 1, OPENS + 2, 6, 5 }, open[4] = { 1, OPENS, 4, 3 };      // the row of raise sizes that this spot belongs to; all-in and "no raise fits" stand at its end and are no sizes
+    for (int k = 0; k < 4; x -= part[k++]) if (x < part[k]) { if (const int size = x % each[k]; size < open[k]) { first = spot - size; last = first + open[k] - 1; } break; }
+    const auto away = [](int a, int b) { return a < b ? b - a : a - b; };
+    for (int r = risk ? 1 : 0; r < (risk ? PRE_RISKS : 1); r++) for (int o = std::max(first, spot - 1); o <= std::min(last, spot + 1); o++) for (int d = 0; d < DEPTHS; d++) for (int a = 0; a < ANTES; a++) {
+      const int y = r * PRE_CHIPS + (o * DEPTHS + d) * ANTES + a; if (y == s || choices(y) != mask) continue; const Block b = m.find(y); if (!b) continue;
+      const int e = away(d, depth) + 2 * away(a, ante) + 2 * away(o, spot) + (risk ? 2 * away((r - 1) % 2, (risk - 1) % 2) + 3 * away((r - 1) / 2, (risk - 1) / 2) : 0); if (e > 24) continue; const double w = std::exp2(-double(e) / 2); const float* u = b.used(0); for (int i = 0; i < n; i++) others[size_t(i)] += w * u[i];
+    }
+  };
+  /** Then, if these are rare, too, on its family: everybody who has to answer as many raises of about this size at this depth and risk, whatever his seat is and whoever still comes after him. family: its number, -1 for a spot where nobody has raised. */
+  const auto family = [](int s) {
+    int x = s % PRE_CHIPS / ANTES / DEPTHS, first = 0; const int depth = s % PRE_CHIPS / ANTES % DEPTHS, part[5] = { LIMP, ONCE, TWICE, THRICE, LATER }, each[5] = { 0, OPENS + 2, 6, 5, 3 };
+    for (int k = 0; k < 5; x -= part[k], first += each[k++]) if (x < part[k]) return k ? ((first + (k == 4 ? x / 4 % 3 : x % each[k])) * DEPTHS + depth) * PRE_RISKS + s / PRE_CHIPS : -1;
+    return -1;
+  };
+  constexpr int FAMILIES = (OPENS + 2 + 6 + 5 + 3) * DEPTHS * PRE_RISKS; std::vector<float> shared; const auto of = [&](int k, int h) { return &shared[(size_t(k) * CLASSES + size_t(h)) * ACTIONS]; };
+  const auto taught = [](const Block& n, int h) { for (int k = 0; k < n.wide; k++) if (n.regret(h)[k] != 0) return true; return false; };      // not: this group was there only while others learned, so its shares are still the even ones of the beginning and say nothing
   for (int part = 0; part < 2; part++) {
-    const std::string& name = part ? prizes : chips; if (part) part2 = number.size(); if (name == "-") continue; Memory m; if (!m.load(name)) fail("cannot read " + name); minutes[part] = m.minutes;
+    const std::string& name = part ? prizes : chips; if (part) part2 = number.size(); if (name == "-") continue; Memory m(.001); if (!m.view(name)) fail("cannot read " + name); minutes[part] = m.minutes;
+    if (WIDE > 0) {
+      shared.assign(size_t(FAMILIES) * CLASSES * ACTIONS, 0.f);
+      for (int s = 0; s < PRE; s++) if (const int k = family(s); k >= 0 && (s >= PRE_CHIPS) == (part == 1)) if (const Block n = m.find(s)) for (int h = 0; h < CLASSES; h++) if (taught(n, h)) for (int a = 0; a < ACTIONS; a++) if (choices(s) >> a & 1) of(k, h)[a] += n.of(n.used(h), a);
+    }
     for (int s = 0; s < SITUATIONS; s++) {
       if ((s < PRE ? s >= PRE_CHIPS : s >= PRE + POST_CHIPS) != (part == 1)) continue; const Block n = m.find(s); if (!n) continue;
       double total = 0; for (int i = 0; i < n.groups * n.wide; i++) total += n.used(0)[i];
       const double enough = least * m.minutes * (s < PRE ? Learner::WILD : 1); if (total < enough * groupsIn(s)) continue;      // before the flop visits from wild tables are enough, and they count less
       const uint8_t mask = choices(s); const int w = width(mask); if (!w) continue; number.push_back(s); at.push_back(body.size()); first.push_back(often.size());
-      if (lean > 0) around(m, s); const double unit = lean * m.minutes / 2 / groupsIn(s);
+      const bool early = s < PRE && WIDE > 0; if (early) wide(m, s); else if (lean > 0) around(m, s); const double unit = early ? WIDE * m.minutes : lean * m.minutes / 2 / groupsIn(s); const int kin = early ? family(s) : -1;
       for (int h = 0; h < groupsIn(s); h++) {
-        double used[ACTIONS] = {}, sum = 0, own = 0, other = 0; for (int k = 0; k < n.wide; k++) other += others[size_t(h * n.wide + k)]; const double much = other > 0 ? std::min(unit, other) / other : 0;
-        for (int a = 0; a < ACTIONS; a++) if (mask >> a & 1) { const double x = n.of(n.used(h), a); own += x; sum += used[a] = x + much * others[size_t(h * n.wide + n.place(a))]; } uint8_t q[ACTIONS] = {}; int k = 0;
+        double used[ACTIONS] = {}, sum = 0, own = 0, other = 0, met = 0; const bool learned = taught(n, h); untaught += !learned; for (int k = 0; k < n.wide; k++) { other += others[size_t(h * n.wide + k)]; if (learned) met += n.used(h)[k]; }
+        const double want = early ? unit * unit / (unit + met) : unit, much = other > 0 ? std::min(want, other) / other : 0; const float* more = nullptr; double rest_ = 0;
+        if (kin >= 0 && other < want) { more = of(kin, h); double all_ = 0; for (int a = 0; a < ACTIONS; a++) if (mask >> a & 1) all_ += more[a]; rest_ = all_ > 0 ? std::min(want - other, all_) / all_ : 0; }
+        for (int a = 0; a < ACTIONS; a++) if (mask >> a & 1) { const double x = learned ? n.of(n.used(h), a) : 0; own += x; sum += used[a] = x + much * others[size_t(h * n.wide + n.place(a))] + (more ? rest_ * more[a] : 0); } uint8_t q[ACTIONS] = {}; int k = 0;
         often.push_back(own > 0 ? uint8_t(std::clamp(int(std::lround(7 * std::log2(own / m.minutes) + 80)), 1, 255)) : 0);
         if (sum <= enough * .02) { q[0] = 255; empty++; }                                // never seen: marked, the live mode has a rule for it
         else {
@@ -143,7 +171,7 @@ static void write(const std::string& tables, const std::string& equity, const st
       }
     }
   }
-  const size_t all = number.size(); if (part2 > all) part2 = all; if (!all) fail("nothing was learned");
+  const size_t all = number.size(); if (part2 > all) part2 = all; if (!all) fail("nothing was learned"); std::printf("%ld groups of hands were met but never taught: they play like similar situations\n", untaught);
 
   // borrow: a search from all situations at once whose shares are written, the most similar ones first. source: whose shares (number in the list above) are played there. FAR: any learned answer is better than the rough rule that the live mode has without one.
   constexpr int FAR = 250; std::vector<int32_t> source(SITUATIONS, -1); std::vector<char> kept(all, 1); size_t borrowed = 0;

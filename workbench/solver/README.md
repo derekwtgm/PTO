@@ -63,7 +63,7 @@ g++ -std=c++20 -O3 -march=native -I../native equity541.cpp -o equity541 -pthread
 ```
 
 Settings of `train` from the environment: `THREADS`; `GIGABYTES` for the memory (9); `CHECK` minutes between two savings (20); `BOARDS` different boards in one round (150000); `PATIENCE` how often a situation must have come up before it gets room (1);
-`START` how strongly it begins like the most similar one (0.3); `WILD` one deal of so many is a wild table (8; 0: none). `RARE` for `write`: every situation before the flop counts as if each group of hands had been there so many times a minute (3), so that raise wars are not left out.
+`START` how strongly it begins like the most similar one (0.3); `WILD` one deal of so many is a wild table (8; 0: none). For `write`: `RARE`, every situation before the flop counts as if each group of hands had been there so many times a minute (3), so that raise wars are not left out; `WIDE`, a group of hands that came to a situation before the flop less than about so many times a minute (3) leans on similar situations.
 
 **What gets into the file.** More is learned than a Setup of a reasonable size can hold. When there is not room for everything, those situations are kept whose loss would change the play most for each byte: how often each group of hands comes there,
 times how different its shares are from those it would borrow from a similar situation. Of all situations that hang together by small steps with the same choices, the one that was met most often always stays, so no situation loses its answer.
