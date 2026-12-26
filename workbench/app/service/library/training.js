@@ -13,7 +13,7 @@ const AHEAD = 3                          // so many questions are ready before t
 const SPOTS = 200, HANDS = 50000         // situations in one question to the solver, and how many hands it may play for them
 const TABLES = 40, LOOKS = 8             // so many tables are tried for one question, and so many fitting situations of each
 const CLOSE = [0.25, 0.04]               // a close decision: the best move of another kind is worth at most so many big blinds or this part of the pot less, whichever is more
-const LIMITS = Object.freeze({ questions: 200, answers: 20000, wait: 8000, answer: 12000, live: 4, title: 120, note: 5000 })      // wait, answer: ms, less than the page waits
+const LIMITS = Object.freeze({ questions: 200, answers: 20000, wait: 8000, answer: 12000, title: 120, note: 5000 })      // wait, answer: ms, less than the page waits
 const REST = 10                          // ms of work before the tables have their turn
 const isInt = Number.isSafeInteger, whole = (x, least, most) => isInt(x) && x >= least && x <= most, no = (code, message) => { throw new UserError(code, message) }
 const wrong = () => no('bad-request', 'The program did not understand this request. Reload the page and try again.')
@@ -73,9 +73,9 @@ function create(ctx) {
   const { log = () => {}, parts: { study } } = ctx, scenarios = S.create(ctx)
   const sessions = ctx.store('training', { what: 'trainings', short: ({ id, name, kind, at, ended, questions, why }) => ({ id, name, kind, at, ended, questions, why }) })
   /** One entry for every question that was answered or skipped. What stands in memory is enough for the lists and for progress.js. */
-  const answers = ctx.store('answers', { most: LIMITS.answers, what: 'answered questions', short: ({ id, session, question, at, facts, taken, judgement: { bb, cards, word, score, lossBB, evUnit }, hand }) => ({ id, session, question, at, ...facts, cards, bb, type: taken?.type ?? null, amount: taken?.amount ?? 0, word, score, lossBB, evUnit, hand }) })
+  const answers = ctx.store('answers', { most: LIMITS.answers, what: 'answered questions', short: ({ id, session, question, at, facts, taken, judgement: { bb, cards, word, score, lossBB, evUnit } }) => ({ id, session, question, at, ...facts, cards, bb, type: taken?.type ?? null, amount: taken?.amount ?? 0, word, score, lossBB, evUnit }) })
   const progress = P.create(ctx, { answers })
-  const live = new Map(), starting = new Set(), running = new Set()      // live: trainings that go on, the one that was used last at the end; starting: those that wait for their first question; running: what is being judged
+  const live = new Map(), starting = new Set(), running = new Set()      // live: the trainings that were used since the start of the app and are not over; starting: those that wait for their first question; running: what is being judged
 
   // ------------------------------------------------------------------ making questions
 
@@ -88,11 +88,12 @@ function create(ctx) {
   async function* fitting({ scenario, seed, keys }, n, signal) {
     const pause = breather(), met = new Set()
     for (let j = 0; j < TABLES; j++) {
-      const draw = luck(seed, n, j), table = S.tableOf(scenario, draw); let looks = 0
+      const draw = luck(seed, n, j), table = S.tableOf(scenario, draw), strange = []; let looks = 0
       for (const x of await situations(table, Math.floor(draw() * 2 ** 31), signal)) {
         await pause(); signal.throwIfAborted()
-        let p; try { p = playedOf(table, x) } catch (e) { if (!(e instanceof Refusal) && !(e instanceof UserError)) throw e; log('A situation of the solver was left out: ' + e.message); continue }
-        const styled = Object.keys(p.styles), facts = S.factsOf(p); if (!S.fits(scenario.filters, facts) || (styled.length && !styled.some((seat) => p.live.includes(Number(seat))))) continue
+        let p; try { p = playedOf(table, x) } catch (e) { if (!(e instanceof Refusal) && !(e instanceof UserError)) throw e; if (!strange.length) log('Situations of the solver are left out: ' + e.message); strange.push(x); continue }
+        // whoever is known to play in a special way must still be in the hand
+        const facts = S.factsOf(p); if (!S.fits(scenario.filters, facts) || (scenario.styles && !Object.keys(p.styles).some((seat) => p.live.includes(Number(seat))))) continue
         const key = keyOf(p); if (keys.has(key) || met.has(key)) continue
         met.add(key); yield { n, key, p, situation: p.situation, facts, hands: x.hands, board: x.board }
         if (++looks === LOOKS) break
@@ -101,14 +102,15 @@ function create(ctx) {
   }
   /** Is another kind of move worth almost as much as the best one? unsure: also when it only could be, by the chance error of the calculation. */
   async function isClose({ situation, p }, known, unsure = false) {
-    const { choices } = known.answer, best = judging.bestOf(choices), other = judging.bestOf(choices.filter((x) => x.type !== best.type)), { loss, lossBB, noise } = await study.weigh(situation, other, { known, hands: false })
+    const { choices } = known.answer, best = judging.bestOf(choices), others = choices.filter((x) => x.type !== best.type); if (!others.length) return false
+    const { loss, lossBB, noise } = await study.weigh(situation, judging.bestOf(others), { known, hands: false })
     return lossBB <= Math.max(CLOSE[0], CLOSE[1] * p.pot / p.bb) + (unsure && loss > 0 ? 2 * noise * lossBB / loss : 0)
   }
   /** What every choice of a question is worth. null: this cannot be asked, because there is no result, nothing to choose, or because it is not close and only close decisions are wanted. */
   async function solve(q, close, signal) {
     const ask = (effort) => study.decision(q.situation, { effort, judge: true, signal })
     try {
-      if (close) { const quick = await ask(1); if (new Set(quick.answer.choices.map((x) => x.type)).size < 2 || !await isClose(q, quick, true)) return null }      // most of them are far from close, and that shows quickly
+      if (close && !await isClose(q, await ask(1), true)) return null      // most of them are far from close, and that shows quickly
       const known = await ask(3); return known.answer.choices.length < 2 || (close && !await isClose(q, known)) ? null : known
     } catch (e) { if (e.code === 'no-result') return null; throw e }
   }
@@ -127,39 +129,36 @@ function create(ctx) {
   /** Ends what is being made. What is ready stays, and go() can begin anew at once. */
   const rest = (t) => { t.stop?.abort(); t.work = t.stop = null }
   /** The question that is open now. It is usually ready; else it is waited for. null: it takes longer than ms, or there is none (t.over). */
-  async function open(t, ms = Infinity) {
-    const end = performance.now() + ms; let timer
-    while (!t.ready.length && t.done < t.questions && !t.over && !t.gone) {
-      const late = new Promise((go) => { if (ms < Infinity) timer = setTimeout(go, Math.max(0, end - performance.now()), 'late') })
-      try { if (await Promise.race([go(t), late]) === 'late') return null } catch (e) { throw said(e) } finally { clearTimeout(timer) }
-    }
+  async function open(t, ms) {
+    let timer; const late = new Promise((go) => { timer = setTimeout(go, Math.max(0, ms), 'late') }); t.waiting++
+    try { while (!t.ready.length && t.done < t.questions && !t.over && !t.gone) if (await Promise.race([go(t), late]) === 'late') break } catch (e) { throw said(e) } finally { clearTimeout(timer); t.waiting-- }
     return t.ready[0] ?? null
   }
+  /** Only the training that is used prepares questions, and those that somebody waits for. */
+  const first = (t) => { for (const x of live.values()) if (x !== t && !x.waiting) rest(x) }
   const isStop = (e) => e?.name === 'AbortError' || e?.code === 'aborted', said = (e) => isStop(e) ? new UserError('aborted', 'The calculation was stopped. Nothing of this training is lost, you can go on with it.') : e
 
   // ------------------------------------------------------------------ trainings
 
-  const begin = (record) => ({ ...record, done: 0, ready: [], keys: new Set(), shown: new Map(), work: null, stop: null, over: false, gone: false, turn: Promise.resolve() })
+  const begin = (record) => ({ ...record, done: 0, ready: [], keys: new Set(), shown: new Map(), work: null, stop: null, waiting: 0, over: false, gone: false, turn: Promise.resolve() })
   /** The questions of a training that were answered or skipped, as they stand in memory, the first one first. */
   const doneOf = (id) => answers.list().filter((a) => a.session === id).sort((a, b) => a.question - b.question)
-  /** A training that goes on. The one that was used last prepares its questions, the others rest. */
+  /** A training that goes on, or null when it is over. */
   function use(id) {
     if (typeof id !== 'string') wrong()
     let t = live.get(id)
     if (!t) {
       const record = sessions.get(id); if (!record) no('no-training', 'This training is not there any more.')
       if (record.ended) return null
-      t = begin(record); for (const a of doneOf(id)) { t.done = Math.max(t.done, a.question); t.keys.add(answers.get(a.id).key) }
+      live.set(id, t = begin(record)); for (const a of doneOf(id)) { t.done = a.question; t.keys.add(answers.get(a.id).key) }
     }
-    live.delete(id); live.set(id, t); for (const x of live.values()) if (x !== t) rest(x)
-    if (live.size > LIMITS.live) live.delete(live.keys().next().value)
-    return t
+    first(t); return t
   }
   const forget = (id) => { const t = live.get(id); if (t) { t.gone = true; rest(t); live.delete(id) } }
   /** One thing after the other for each training: a second click on an answer waits for the first one, and then finds the question answered. */
   function turn(t, work) {
-    const stop = new AbortController(), run = t.turn.then(async () => { running.add(stop); try { return await work(stop.signal) } catch (e) { throw said(e) } finally { running.delete(stop) } })
-    t.turn = run.catch(() => {}); return run
+    const stop = new AbortController(), run = t.turn.then(async () => { try { stop.signal.throwIfAborted(); return await work(stop.signal) } catch (e) { throw said(e) } finally { running.delete(stop) } })
+    running.add(stop); t.turn = run.catch(() => {}); return run
   }
 
   /** A training as it stands in the list. */
@@ -175,7 +174,7 @@ function create(ctx) {
   /** A question that is over, for the page: with the judgement, everybody's cards and the whole board. spot is its situation, for looking at it more closely (answer, node, compare). */
   function told({ question, at, ms, situation, taken, judgement, hands, board, hand }) {
     const p = spot.play(situation)
-    return { question, at, ms, here: study.here(p), styles: stylesOf(p), taken, judgement, cards: hands.map((cards, seat) => cards && { seat, position: p.positions[seat], cards, folded: !p.live.includes(seat) }).filter(Boolean), board, spot: situation, hand: hand ?? null }
+    return { question, at, ms, here: study.here(p), styles: stylesOf(p), taken, judgement, cards: hands.map((cards, seat) => cards && { seat, position: p.positions[seat], cards, folded: !p.live.includes(seat) }).filter(Boolean), board, spot: situation, hand: hand && ctx.parts.hands.get(hand) ? hand : null }
   }
 
   const SEARCHING = 'The solver is still looking for a situation that fits this scenario.', LAST = 'No other situation was found that fits this scenario and is new in this training.'
@@ -204,9 +203,9 @@ function create(ctx) {
       const again = old(); if (again) return again
       if (t.gone) no('ended', 'This training is over. Start a new one.')
       if (question !== t.done + 1) no('not-open', 'This is not the question that is open now. Reload the page and go on there.')
-      const q = await open(t, LIMITS.answer); if (!q) no(...(t.over ? ['ended', LAST] : ['late', 'The solver is still looking for this question. Please try it again in a moment.']))
+      const end = performance.now() + LIMITS.answer, q = await open(t, LIMITS.answer); if (!q) no(...(t.over ? ['ended', LAST] : ['late', 'The solver is still looking for this question. Please try it again in a moment.']))
       if (taken) spot.play({ ...q.situation, actions: [...q.situation.actions, taken] })      // says it when this is not possible
-      const best = judging.bestOf(q.known.answer.choices), judged = await study.weigh(q.situation, taken ?? { type: best.type, amount: best.amount }, { known: q.known, hands: false, signal, ms: LIMITS.answer })
+      const best = judging.bestOf(q.known.answer.choices), judged = await study.weigh(q.situation, taken ?? { type: best.type, amount: best.amount }, { known: q.known, hands: false, signal, ms: Math.max(1000, end - performance.now()) })
       // a question that was skipped has no judgement, only the values of all choices
       const judgement = taken ? judged : { ...judged, type: null, amount: 0, ev: null, word: null, sure: null, loss: null, noise: null, lossBB: null, lossPot: null, score: null, share: null, choices: judged.choices.map((x) => ({ ...x, chosen: false })),
         words: 'You have skipped this question. By the calculation ' + judging.doing(best, q.p.bb, !q.p.view.currentBet) + ' is worth most here.' }
@@ -239,9 +238,12 @@ function create(ctx) {
     'POST /api/library/training/start': async ({ scenario: wanted, questions: number = 20, seed }) => {
       const scenario = scenarios.wanted(wanted), end = performance.now() + LIMITS.wait; seed ??= randomInt(1, 2 ** 31)
       if (!whole(number, 1, LIMITS.questions)) no('bad-number', 'Choose 1 to ' + LIMITS.questions + ' questions.'); if (!whole(seed, 0, Number.MAX_SAFE_INTEGER)) wrong()
-      const record = { name: scenario.name || 'Own scenario', kind: scenario.kind, at: Date.now(), ended: null, questions: number, seed, scenario }, t = begin(record); for (const x of live.values()) rest(x)
-      starting.add(t); try { if (!await open(t, LIMITS.wait) && t.over) no('nothing-found', 'The solver has played many hands and found ' + (scenario.difficulty === 'close' ? 'no close decision' : 'no situation') + ' that fits this scenario. Take out some of the filters.') } finally { starting.delete(t) }
-      const id = sessions.put(record); live.set(id, t)      // nothing is kept of a training that cannot begin
+      const record = { name: scenario.name || 'Own scenario', kind: scenario.kind, at: Date.now(), ended: null, questions: number, seed, scenario }, t = begin(record); let id
+      first(t); starting.add(t)
+      try {
+        if (!await open(t, LIMITS.wait) && t.over) no('nothing-found', 'The solver has played many hands and found ' + (scenario.difficulty === 'close' ? 'no close decision' : 'no situation') + ' that fits this scenario. Take out some of the filters.')
+        live.set(id = sessions.put(record), t)
+      } catch (e) { t.gone = true; rest(t); throw e } finally { starting.delete(t) }      // nothing is kept of a training that cannot begin
       return view(id, end - performance.now())
     },
     /** Without an id: all trainings, the newest first. With id: where it stands (state "question", "searching" or "over"), its open question, and what was answered. With id and question: an answered question again. */

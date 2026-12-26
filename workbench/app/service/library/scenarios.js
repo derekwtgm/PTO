@@ -119,16 +119,16 @@ function check(x) {
   Object.assign(situation, { ante: s.ante, anteType: s.anteType, prizes: s.prizes, others: s.others })
   const { streets, positions } = placesOf(out)
   if (!streets.length) no('These choices never come together. Before the flop there are no shared cards, no made hands and no draws, and after it the pot is never without calls or raises. Change the street, or take out some of the choices.')
-  if (!positions.length) no('These choices never come together: the big blind is never the first one in a pot, and only the blinds can be defended. Choose other positions, or take out some of the choices.')
+  if (!positions.length) no('These choices never come together: the big blind is never the first one in a pot, only the blinds can be defended, and a way of playing is for another player, not for your own position. Choose other positions, or take out some of the choices.')
   return { ...out, kind: s.kind }
 }
 
 /** The streets and positions at which something can fit the filters at all, so that nobody looks for what is never there. */
-function placesOf({ situation, position, street, filters: f }) {
+function placesOf({ situation, position, street, filters: f, styles }) {
   const any = (name, list) => !f[name] || f[name].some((x) => list.includes(x)), only = (name, x) => f[name]?.length === 1 && f[name][0] === x
   const early = !['suits', 'high', 'form', 'hand', 'draw'].some((x) => f[x]) && any('role', ['first', 'raised', 'called']) && any('facing', ['nothing', 'raise', 'all-in']), later = !only('pot', 'unopened') && any('role', ['raiser', 'caller'])
   return { streets: (street === 'any' ? STREETS : street).filter((x) => x === 'preflop' ? early : later && !(x === 'river' && f.draw)),
-    positions: (position === 'any' ? LABELS[situation.players] : position).filter((x) => !(x === 'BB' && only('pot', 'unopened')) && !(only('before', 'defence') && !['SB', 'BB'].includes(x))) }
+    positions: (position === 'any' ? LABELS[situation.players] : position).filter((x) => !(x === 'BB' && only('pot', 'unopened')) && !(only('before', 'defence') && !['SB', 'BB'].includes(x)) && !(styles && Object.keys(styles).every((who) => who === x))) }
 }
 
 // ------------------------------------------------------------------ from a scenario to a table
