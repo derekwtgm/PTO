@@ -182,6 +182,7 @@ const CASES = [
   ['after-end', 'cup', 'something after the end', (l) => { l.push(l.at(-2)) }],
   ['no-end', 'cup', 'the session has no end', (l) => { l.pop() }],
   ['wrong-time', 'cup', 'a decision a minute before the one before it', (l) => { l[find(l, D)].time -= 60000 }],
+  ['out-of-turn', 'cup', 'another seat acts in a hand that was not finished when the game was stopped', (l) => { const i = l.findLastIndex((x) => D(x) && !handOf(l, l.indexOf(x)) && x.board.length === 0); assert.ok(i > 0); l[i].seat = (l[i].seat + 1) % 5 }],
   ['wrong-time', 'cup', 'a hand that began a minute after its first action', (l) => { const i = find(l, D), h = handOf(l, i), at = l[i].time; for (const x of l.slice(i + 1)) for (const k of ['time', 'startedAt', 'endedAt']) if (x[k] >= at) x[k] += 60000; h.startedAt = h.endedAt }],
   ['wrong-time', 'cup', 'a hand that began before the hand before it had ended', (l) => { l[find(l, (x) => H(x) && x.hand > 3)].startedAt -= 60000 }],
   ['wrong-event', 'cup', 'Resume without a pause', (l) => { l.splice(find(l, E('paused:user'), 0), 1) }],
