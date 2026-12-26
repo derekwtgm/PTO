@@ -5,10 +5,10 @@
 const test = require('node:test'), assert = require('node:assert/strict')
 const { until, session, state, proofs, MAX, needs, realSolver, patient, CALM } = require('./helpers.js')
 
-/** More chips than anybody can match are the same bet as all that can be matched. The help names that amount, the review the one the user has bet; everything else is the same. */
-const sameAllIn = (yours, hint, review) => {
+/** More chips than anybody can match are the same bet as all that can be matched, and a bet that is only rounded in another way is that size of the solver. The help names the amount of the solver, the review the one the user has bet; everything else is the same. */
+const sameBet = (yours, hint, review) => {
   const missing = hint.choices.filter((c) => !review.choices.some((x) => x.type === c.type && x.amount === c.amount)); assert.equal(missing.length, 1); assert.equal(review.choices.length, hint.choices.length)
-  const [{ amount, ...theirs }] = missing, { amount: bet, yours: mark, ...mine } = yours; assert.ok(theirs.type === 'raise' && amount < bet && mark); assert.deepEqual(mine, theirs)
+  const [{ amount, ...theirs }] = missing, { amount: bet, yours: mark, allIn, ...mine } = yours; assert.ok(theirs.type === 'raise' && mark && (allIn ? amount < bet : Math.abs(amount - bet) <= Math.max(bet / 30, 10)), amount + ' ' + bet); assert.deepEqual(mine, theirs)
 }
 const again = (x) => JSON.parse(JSON.stringify(x)), near = (a, b) => Math.abs(a - b) < 1e-6, sum = (list) => list.reduce((a, b) => a + b, 0)
 let ready = null
@@ -69,17 +69,18 @@ for (const kind of [{ mode: 'practice', seats: 4 }, { mode: 'tournament', seats:
     for (const c of hint.choices) assert.ok(c.type === 'raise' ? turn.canRaise && c.amount >= turn.minRaiseTo && c.amount <= turn.maxRaiseTo : c.amount === 0 && (c.type === 'call') === (turn.callAmount > 0 && c.type !== 'fold'), JSON.stringify([c, turn]))
     // in turn: what the solver would do, an odd raise, to call or check, all-in, to give up
     const odd = turn.minRaiseTo + 7, easy = { type: turn.canCheck ? 'check' : 'call', amount: 0 }, way = [{ type: hint.type, amount: hint.amount }, turn.canRaise && odd < turn.maxRaiseTo ? { type: 'raise', amount: odd } : easy, easy, easy, mine.length % 10 === 4 && turn.canRaise ? { type: 'raise', amount: turn.maxRaiseTo } : easy, turn.canCheck ? easy : { type: 'fold', amount: 0 }][mine.length % 6]
-    s.act({ ...at, ...way }); mine.push({ hand, way, hint }); await new Promise(setImmediate)
+    s.act({ ...at, ...way }); mine.push({ hand, way, hint, most: turn.canRaise ? turn.maxRaiseTo : null }); await new Promise(setImmediate)
   }
   s.stop(); clean(game)
   for (const { hand } of history.hands) {
     const asked = mine.filter((m) => m.hand === hand), kept = history.decisions.filter((d) => d.by === 'you' && d.hand === hand); assert.equal(kept.length, asked.length); if (!asked.length) continue
     const notes = reviews.get(hand); assert.equal(notes.length, asked.length, 'every decision of hand ' + hand + ' has its review')
-    for (const [i, { way, hint }] of asked.entries()) {
+    for (const [i, { way, hint, most }] of asked.entries()) {
       const n = notes[i], d = kept[i], yours = n.choices.filter((c) => c.yours), best = n.choices.find((c) => c.type === n.best.type && c.amount === n.best.amount), own = hint.choices.some((c) => c.type === way.type && c.amount === way.amount)
       assert.deepEqual([n.type, n.amount, d.type, d.amount], [way.type, way.amount, way.type, way.amount]); assert.deepEqual(yours.map((c) => [c.type, c.amount]), [[way.type, way.amount]]); assert.equal(n.evUnit, unit)
       assert.ok(n.choices.every((c) => c.ev <= best.ev)); assert.ok(near(n.loss, best.ev - yours[0].ev)); assert.ok(d.loss >= 0 && Number.isFinite(d.value)); assert.deepEqual(d.best, n.best); assert.ok(near(sum(n.choices.map((c) => c.share)), 100))
-      if (own) { met.own++; assert.deepEqual(n.choices.map(({ yours, ...c }) => c), hint.choices, 'help and review say the same') } else if (way.type === 'raise' && !yours[0].also) sameAllIn(yours[0], hint, n); else { if (way.type === 'raise') met.extra++; else met.limp++; assert.equal(yours[0].share, 0); assert.equal(n.choices.length, hint.choices.length + 1) }
+      for (const c of [n, n.best, ...n.choices]) assert.equal(c.allIn === true, c.type === 'raise' && c.amount === most, 'all-in is the whole stack of the user')
+      if (own) { met.own++; assert.deepEqual(n.choices.map(({ yours, allIn, ...c }) => c), hint.choices, 'help and review say the same') } else if (way.type === 'raise' && !yours[0].also) sameBet(yours[0], hint, n); else { if (way.type === 'raise') met.extra++; else met.limp++; assert.equal(yours[0].share, 0); assert.equal(n.choices.length, hint.choices.length + 1) }
     }
   }
   assert.ok(met.own > 5 && met.extra > 1, JSON.stringify(met)); t.diagnostic(JSON.stringify(met))
@@ -98,7 +99,7 @@ test('a user with more chips goes all-in: that is the all-in the solver consider
   s.stop(); clean(game); let met = 0
   for (const { hand, amount, most, hint } of mine) {
     const review = reviews.get(hand).find((n) => n.amount === amount), yours = review.choices.find((c) => c.yours), listed = hint.choices.some((c) => c.type === 'raise' && c.amount === most)
-    if (listed) { met++; sameAllIn(yours, hint, review); assert.equal(history.decisions.find((d) => d.hand === hand && d.amount === amount).choices.some((c) => c.also), false) } else assert.equal(yours.also, true)
+    if (listed) { met++; assert.equal(yours.allIn, true); sameBet(yours, hint, review); assert.equal(history.decisions.find((d) => d.hand === hand && d.amount === amount).choices.some((c) => c.also), false) } else assert.equal(yours.also, true)
   }
   assert.ok(met >= 3, 'only ' + met + ' of ' + mine.length)
 })
