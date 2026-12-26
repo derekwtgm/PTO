@@ -109,6 +109,19 @@ ui('search and filters: the service is asked for exactly this, the chips can be 
   await d.page.click('#library-clear'); await now({}); await d.$('library-text').fill('nothing like this'); await counts(d, 0); await d.says('.library-list .empty', 'No hand fits these filters.'); assert.equal(await d.page.locator('.library-tools').isVisible(), false); await d.clean('no hand fits')
 })
 
+ui('what stands in the search field counts at once, however quickly the next button is pressed; a chosen mark keeps its name when no hand has it any more', { scene: 'library' }, async (d) => {
+  await open(d); await counts(d, 64); const { library } = d.f, wanted = (q) => library.wanted(new URLSearchParams(q)).map((h) => h.id)
+  /** Writes into the search field and does something else in the same moment. */
+  const quick = (words, id, value) => d.page.evaluate(([words, id, value]) => { const f = document.querySelector('#library-text'), x = document.getElementById(id); f.focus(); f.value = words; f.dispatchEvent(new Event('input', { bubbles: true })); x.focus(); if (value === undefined) x.click(); else { x.value = value; x.dispatchEvent(new Event('change', { bubbles: true })) } }, [words, id, value])
+  const [file] = await Promise.all([d.page.waitForEvent('download'), quick('look at', 'library-save-json')]); assert.deepEqual(fs.readFileSync(await file.path(), 'utf8').split('\n').filter(Boolean), wanted({ text: 'look at' })); await counts(d, wanted({ text: 'look at' }).length)
+  await d.page.click('#library-clear'); await counts(d, 64); await quick('look at', 'library-kind', 'cash'); await counts(d, wanted({ text: 'look at', kind: 'cash' }).length); await still(d); assert.equal(await d.$('library-text').inputValue(), 'look at'); assert.deepEqual([asked(d).at(-1).text, asked(d).at(-1).kind], ['look at', 'cash'])
+  await d.page.click('#library-clear'); await counts(d, 64); const place = library.marks.find((m) => m.group === 'Position'), names = async () => (await d.page.locator('.chip').allInnerTexts()).map(plain); await d.page.selectOption('#library-mark', place.id); await counts(d, place.hands); assert.deepEqual(await names(), [place.name]); library.hands = library.hands.filter((h) => !wanted({ mark: place.id }).includes(h.id)); library.changed(); d.f.push(); await counts(d, 0); assert.ok(!library.marks.some((m) => m.id === place.id)); assert.deepEqual(await names(), [place.name])
+})
+ui('the question about deleting belongs to the hands it speaks of: when others are chosen it goes, and nothing is deleted', { scene: 'library' }, async (d) => {
+  await open(d); await counts(d, 64); const { library } = d.f, ask = d.page.locator('.library-tools .btn.quiet'), box = d.page.locator('.library-tools .asking'); await entry(d, 0).locator('input').check(); await ask.click(); await d.says('.library-tools .asking', 'Delete 1 hand? This cannot be undone.')
+  await entry(d, 1).locator('input').check(); assert.equal(await box.isVisible(), false); await ask.click(); await d.says('.library-tools .asking', 'Delete 2 hands?'); library.changed(); d.f.push(); await still(d); assert.equal(await box.isVisible(), true, 'the same two hands are chosen'); await d.page.check('#library-all'); assert.equal(await box.isVisible(), false); assert.equal(library.hands.length, 64); assert.equal(posted(d, 'hand/delete').length, 0)
+})
+
 test('the last days are days of the calendar, also when the clocks change in between', async () => {
   const { since } = await import('../../app/ui/library.js'), { TZ } = process.env, first = (days, ...now) => { const t = new Date(since(days, new Date(...now))); return [t.getFullYear(), t.getMonth() + 1, t.getDate(), t.getHours(), t.getMinutes()].join(' ') }
   try {
