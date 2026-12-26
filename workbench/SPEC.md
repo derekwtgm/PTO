@@ -480,7 +480,7 @@ are removed first, and only files with such names.
 ```jsonc
 {"kind":"session","id","source":"simulator"|"platform","startedAt","seed","config":{…},"build","part":1,"from":"id of the saved game"|undefined}      // config as in 4.3; what an older version did not know is missing
 {"kind":"hand","source","session","table","hand","startedAt","endedAt","mode":"practice|tournament|cash","sb","bb","ante","anteType":"each|big|none","straddle":0,
- "dealer":3,"you":0|null,"board":[…],"pot","rake":0,"winners":[{"seat","position","amount","hand"}],"showdown":true,"text",
+ "dealer":3,"you":0|null,"board":[…],"pot","rake":0,"winners":[{"seat","position","amount","hand"}],"showdown":true,"text",     // pot: all chips that were paid in, also those that nobody called and that went back; what was played for is what the winners got and the rake
  "players":[{"seat","position","cards":[…],"before":2500,"ante":10,"blind":50,"stack":2440}],     // before: chips before the hand; ante, blind (small, big or straddle): paid by force; stack: after the hand
  "actions":[{"street","seat","position","type","amount","paid","allIn","ms":null for the user}],
  "trust":{"z":1.5,"least":12},                                          // only in a game with a seat of the user: how soon the solver adjusted in it; a review counts with the same
@@ -603,7 +603,7 @@ and frees the solver, if nobody else needs the result. The answers and skips of 
 | `GET /api/saves`, `POST /api/save/continue` `{id}`, `POST /api/save/delete` `{id}` | saved games (4.8): `saves:[{id, savedAt, mode, tables, seats, hands, text}]`, newest first |
 | `POST /api/profile/save` `{name, config}`, `POST /api/profile/delete` `{name}` | saved settings with names |
 | `GET /api/sessions` | sessions whose hands can be replayed, newest first: `sessions:[{id, startedAt, source, mode, tables, seats, current}]` |
-| `GET /api/hands?session=&table=&limit=&offset=` | `{total, hands:[{table, hand, endedAt, players, pot, bb, board, text, allIn, you}]}`, newest first; `pot` in chips; `you`: the user's result in chips or `null` |
+| `GET /api/hands?session=&table=&limit=&offset=` | `{total, hands:[{table, hand, endedAt, players, pot, bb, board, text, allIn, you}]}`, newest first; `pot`: what the winners got and the rake, in chips, also for hands of older files (the `pot` of the record counts more, see 4.4); `you`: the user's result in chips or `null` |
 | `GET /api/replay?session=&table=&hand=` | `{title, frames:[table view of section 6 + "note"], previous, next}`; `previous` and `next` are hand numbers of the same table or `null` |
 | `GET /api/history?table=&limit=&source=` | recent decisions, newest first, and finished hands. `source=platform`: those of the bot platform, which has records and files of its own |
 | `GET /api/export/decisions.csv`, `GET /api/export/session.json` | downloads, also with `?source=platform` |

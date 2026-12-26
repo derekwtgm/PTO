@@ -161,10 +161,16 @@ class Archive {
   }
 }
 
+/** What was played for: what the winners got, and the rake. "pot" in a record counts all chips that were paid in, also those that nobody called and that went straight back. It is taken when the winners are not known. */
+function playedFor({ winners, rake, pot }) {
+  const won = Array.isArray(winners) ? winners.reduce((a, w) => a + w?.amount, rake ?? 0) : 0
+  return Number.isSafeInteger(won) && won > 0 ? won : pot ?? null
+}
+
 /** A finished hand as one line of a list. */
 function short(h) {
   const me = Number.isInteger(h.you) ? h.players.find((p) => p.seat === h.you) : null
-  return { table: h.table ?? null, hand: h.hand, endedAt: h.endedAt ?? null, players: h.players.length, pot: h.pot ?? null, bb: h.bb ?? null, board: Array.isArray(h.board) ? h.board : [], text: h.text || '',
+  return { table: h.table ?? null, hand: h.hand, endedAt: h.endedAt ?? null, players: h.players.length, pot: playedFor(h), bb: h.bb ?? null, board: Array.isArray(h.board) ? h.board : [], text: h.text || '',
     allIn: h.actions.some((a) => a.allIn === true) || h.players.some((p) => p.before === p.ante + p.blind), you: me ? me.stack - me.before : null }
 }
 
@@ -275,7 +281,7 @@ class History {
 
   /** numbers: the totals of a session that still goes on; at its end it has told them itself. */
   exportJson(extra = {}, numbers = null) {
-    return { format: 'eightmax-workbench-session', version: 1, cards: 'number = rank x 4 + suit; ranks 2..A = 0..12, suits c d h s = 0..3', amounts: 'chips; bb = big blind in chips',
+    return { format: 'eightmax-workbench-session', version: 1, cards: 'number = rank x 4 + suit; ranks 2..A = 0..12, suits c d h s = 0..3', amounts: 'chips; bb = big blind in chips; pot of a hand = all chips that were paid in, also those that nobody called and that went back',
       session: this.session || null, counts: { ...this.counts, decisionsIncluded: this.decisions.all().length, handsIncluded: this.finished.all().length }, ...extra, summary: numbers || this.summary, statistics: this.stats.view(), events: this.events.all(), hands: this.finished.all(), decisions: this.decisions.all() }
   }
 

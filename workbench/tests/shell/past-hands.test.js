@@ -2,7 +2,7 @@
 // Finished hands found again: in memory, in the files of the present session and in those of earlier ones. The two files in
 // fixtures/ were written by the released 6.12, one by its simulator and one by its connection to a bot platform (shortened). (Linux)
 const test = require('node:test'), assert = require('node:assert/strict'), fs = require('node:fs'), path = require('node:path'), { monitorEventLoopDelay } = require('node:perf_hooks')
-const { SERVICE, folder } = require('./helpers.js'), { play } = require('../core/hands.js'), { History } = require(path.join(SERVICE, 'history.js')), { frames } = require(path.join(SERVICE, 'replay.js'))
+const { SERVICE, folder } = require('./helpers.js'), { play } = require('../core/hands.js'), { History } = require(path.join(SERVICE, 'history.js')), { frames } = require(path.join(SERVICE, 'replay.js')), { inBlinds } = require(path.join(SERVICE, 'decision.js'))
 
 const plain = (x) => JSON.parse(JSON.stringify(x))
 const ID = (n) => String(n).padStart(8, '0') + '-aaaa-4000-8000-000000000000', START = Date.parse('2026-12-24T10:00:00Z')
@@ -19,6 +19,8 @@ const files = (dir) => fs.readdirSync(dir).filter((f) => f.endsWith('.jsonl')).m
 const numbers = (p) => p.hands.map((h) => h.table + '/' + h.hand)
 const newest = (all, table) => all.filter((x) => !table || x.hand.table === table).map((x) => x.hand.table + '/' + x.hand.hand).reverse()
 const oldFiles = (dir) => { for (const f of fs.readdirSync(path.join(__dirname, 'fixtures'))) fs.copyFileSync(path.join(__dirname, 'fixtures', f), path.join(dir, f)); return dir }
+/** What was played for: what the winners got and the rake (files of 6.12 have none). */
+const played = (h) => h.winners.reduce((a, w) => a + w.amount, h.rake ?? 0)
 const fixture = (part) => { const f = fs.readdirSync(path.join(__dirname, 'fixtures')).find((x) => x.includes(part)); return fs.readFileSync(path.join(__dirname, 'fixtures', f), 'utf8').trim().split('\n').map((l) => JSON.parse(l)) }
 
 test('the list of sessions: the present one and those in the files, newest first', async () => {
@@ -45,12 +47,25 @@ test('the hands of an earlier session: newest first, by table, page by page', as
   const h = new History({ dir }), whole = await h.pastHands({ session: ID(1), limit: 500 }); assert.equal(whole.total, 36); assert.deepEqual(numbers(whole), newest(all))
   whole.hands.forEach((s, i) => {
     const { hand } = all.at(-1 - i), me = hand.players.find((p) => p.seat === 0)
-    assert.deepEqual(s, { table: hand.table, hand: hand.hand, endedAt: hand.endedAt, players: 8, pot: hand.pot, bb: 100, board: hand.board, text: hand.text, allIn: hand.actions.some((a) => a.allIn), you: me.stack - me.before })
+    assert.deepEqual(s, { table: hand.table, hand: hand.hand, endedAt: hand.endedAt, players: 8, pot: played(hand), bb: 100, board: hand.board, text: hand.text, allIn: hand.actions.some((a) => a.allIn), you: me.stack - me.before })
   })
   assert.ok(whole.hands.some((s) => s.you < 0) && whole.hands.some((s) => s.you > 0) && whole.hands.some((s) => s.allIn) && whole.hands.some((s) => !s.allIn))
   const pages = []; for (let offset = 0; ; offset += 7) { const p = await h.pastHands({ session: ID(1), limit: 7, offset }); assert.equal(p.total, 36); if (!p.hands.length) break; pages.push(...p.hands) } assert.deepEqual(pages, whole.hands)
   const two = await h.pastHands({ session: ID(1), table: 2, limit: 5, offset: 3 }); assert.equal(two.total, 12); assert.deepEqual(numbers(two), newest(all, 2).slice(3, 8)); assert.deepEqual(await h.pastHands({ session: ID(1), table: 9 }), { total: 0, hands: [] }); assert.deepEqual((await h.pastHands({ session: ID(1), offset: 1e6 })), { total: 36, hands: [] })
   assert.equal((await h.pastHands({ session: ID(1) })).hands.length, 36); assert.deepEqual(await h.pastHands({ session: 'current' }), { total: 0, hands: [] }, 'nothing has been played yet since the start of the program')
+})
+
+test('the pot in the list is what was played for: chips that nobody called went straight back and are not counted, also in files of 6.13 and 6.12', async () => {
+  for (const config of [{ mode: 'cash', seats: 8, stackBB: 25, rake: 5, rakeCap: 3 }, { mode: 'tournament', seats: 6, stackBB: 10, blinds: 'turbo', levelHands: 2 }, { mode: 'practice', seats: 8 }]) {
+    const dir = folder('h'), w = new History({ dir }); begin(w, 1, config); const all = fill(w, { tables: 1, hands: 80, config }).map((x) => x.hand).reverse(); await w.flush()
+    for (const h of [w, new History({ dir })]) (await h.pastHands({ session: ID(1), limit: 200 })).hands.forEach((s, i) => { assert.equal(s.pot, played(all[i])); if (all[i].winners.length === 1 && !all[i].rake) assert.ok(s.text.includes(inBlinds(s.pot, s.bb)), 'the same number twice: ' + s.text) })
+    assert.ok(all.filter((h) => h.pot > played(h)).length > 2, 'hands in which chips went back, ' + config.mode); assert.ok(all.every((h) => h.pot >= played(h)))
+  }
+  const old = path.join(__dirname, '../core/fixtures/6.13/history'), h = new History({ dir: old }), stored = files(old).flatMap((f) => fs.readFileSync(f, 'utf8').trim().split('\n').map((l) => JSON.parse(l))).filter((x) => x.kind === 'hand'); let other = 0
+  for (const s of await h.sessions()) for (const x of (await h.pastHands({ session: s.id, limit: 100 })).hands) { const was = stored.find((y) => y.session === s.id && y.table === x.table && y.hand === x.hand); assert.equal(x.pot, played(was)); other += x.pot !== was.pot } assert.ok(other > 8, 'hands of 6.13 in which chips went back: ' + other)
+  // who won is not known, or a record is damaged: the pot as it stands there
+  const m = new History(), one = { table: 1, bb: 100, pot: 700, players: [{ seat: 0 }, { seat: 1 }], actions: [], text: 'x' }; begin(m); [undefined, [], [null], 'x', [{ seat: 1 }], [{ seat: 1, amount: '7' }], [{ seat: 1, amount: 200 }, { seat: 0, amount: 100 }]].forEach((winners, i) => m.hand({ ...one, hand: i + 1, winners })); m.hand({ table: 1, hand: 9, players: [], actions: [] })
+  assert.deepEqual((await m.pastHands()).hands.map((x) => x.pot), [null, 300, 700, 700, 700, 700, 700, 700])
 })
 
 test('one hand with everything that belongs to it, also when that stands in two files', async () => {
@@ -136,9 +151,9 @@ test('a line says all-in also when the blinds alone took the last chips of someb
 
 test('files of 6.12, of the simulator and of a bot platform, are listed with what they have', async () => {
   const h = new History({ dir: oldFiles(folder('h')) }), [{ id }, ...lines] = fixture('53e37f56'), p = await h.pastHands({ session: id, table: 1 }), last = lines.filter((x) => x.kind === 'hand' && x.table === 1).at(-1)
-  assert.equal(p.total, 3); assert.deepEqual(p.hands[0], { table: 1, hand: 3, endedAt: last.endedAt, players: last.players.length, pot: last.pot, bb: last.bb, board: last.board, text: last.text, allIn: last.actions.some((a) => a.allIn), you: null })
+  assert.equal(p.total, 3); assert.deepEqual(p.hands[0], { table: 1, hand: 3, endedAt: last.endedAt, players: last.players.length, pot: played(last), bb: last.bb, board: last.board, text: last.text, allIn: last.actions.some((a) => a.allIn), you: null })
   const r = await h.record({ session: id, table: 1, hand: 3 }); assert.equal(r.decisions.length, r.hand.actions.length); assert.equal(r.hand.players[0].before, undefined); assert.equal(r.config.mode, 'tournament')
-  const [bot, ...said] = fixture('41afb196'), q = await h.pastHands({ session: bot.id }), hands = said.filter((x) => x.kind === 'hand'); assert.equal(q.total, hands.length); assert.deepEqual(q.hands[0], { table: null, hand: 3, endedAt: hands.at(-1).endedAt, players: hands.at(-1).players.length, pot: hands.at(-1).pot, bb: 100, board: hands.at(-1).board, text: hands.at(-1).text, allIn: false, you: null })
+  const [bot, ...said] = fixture('41afb196'), q = await h.pastHands({ session: bot.id }), hands = said.filter((x) => x.kind === 'hand'); assert.equal(q.total, hands.length); assert.deepEqual(q.hands[0], { table: null, hand: 3, endedAt: hands.at(-1).endedAt, players: hands.at(-1).players.length, pot: played(hands.at(-1)), bb: 100, board: hands.at(-1).board, text: hands.at(-1).text, allIn: false, you: null })
   const one = await h.record({ session: bot.id, table: null, hand: 1 }); assert.equal(one.hand.source, 'openpoker'); assert.equal(one.decisions.length, 1); assert.deepEqual([one.previous, one.next], [null, 2])
 })
 

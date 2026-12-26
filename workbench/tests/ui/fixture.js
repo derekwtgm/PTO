@@ -466,7 +466,7 @@ class Fixture {
   find(id) { const all = this.sessions(), s = id === 'current' ? all.find((x) => x.current) : all.find((x) => x.id === id); if (!s && id !== 'current') throw new UserError('no-session', 'The hands of this session are not there any more. Choose another one.'); return s || { hands: [], decisions: [] } }
   pastHands(q) {
     const table = Number(q.get('table')), list = this.find(q.get('session') || 'current').hands.filter((h) => !table || h.table === table).reverse(), offset = Number(q.get('offset')) || 0, limit = Number(q.get('limit')) || 50
-    return { total: list.length, hands: list.slice(offset, offset + limit).map((h) => { const me = h.you === 0 && h.players.find((p) => p.seat === 0); return { table: h.table, hand: h.hand, endedAt: h.endedAt, players: h.players.length, pot: h.pot, bb: h.bb, board: h.board, text: h.text, allIn: h.actions.some((a) => a.allIn), you: me ? me.stack - me.before : null } }) }
+    return { total: list.length, hands: list.slice(offset, offset + limit).map((h) => { const me = h.you === 0 && h.players.find((p) => p.seat === 0); return { table: h.table, hand: h.hand, endedAt: h.endedAt, players: h.players.length, pot: sum(h.winners.map((w) => w.amount)) + h.rake, bb: h.bb, board: h.board, text: h.text, allIn: h.actions.some((a) => a.allIn), you: me ? me.stack - me.before : null } }) }
   }
   replay(q) {
     const s = this.find(q.get('session') || 'current'), table = Number(q.get('table')), number = Number(q.get('hand')), same = s.hands.filter((h) => h.table === table), at = same.findIndex((h) => h.hand === number), h = same[at]
