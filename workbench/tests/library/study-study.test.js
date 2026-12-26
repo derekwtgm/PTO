@@ -96,7 +96,7 @@ test('what cannot be reviewed is said, and the other hands go on', async () => {
 
 test('what is not known about the game of a text, and hands that count at every decision, are told wherever something was calculated', async () => {
   const RAKE = 'The rake of this game is not known and was not counted.', PRIZES = 'Counted in chips, because the prizes are not known.', GIVEN = 'The hands you gave were counted at every decision, whatever the player did before.', none = { rules: { rakePercent: null, rakeCapBB: null } }
-  const L = library(told(), { hands: [HAND(none), HAND({ id: 'bbbbbbbb', kind: 'tournament' }), HAND({ id: 'cccccccc' }), HAND({ id: 'dddddddd', kind: 'tournament', origin: 'simulator' })] }), review = async (id, more) => { await L.finished(await L.call('POST /api/library/review', { ids: [id], ...more })); return L.hand(id).review }
+  const L = library(told(), { hands: [HAND(none), HAND({ id: 'bbbbbbbb', kind: 'tournament' }), HAND({ id: 'cccccccc' }), HAND({ id: 'dddddddd', kind: 'tournament', origin: 'simulator' }), HAND({ id: 'eeeeeeee', origin: 'training', styled: true })] }), review = async (id, more) => { await L.finished(await L.call('POST /api/library/review', { ids: [id], ...more })); return L.hand(id).review }
   for (const [id, words] of [['aaaaaaaa', RAKE], ['bbbbbbbb', PRIZES]]) {
     for (const version of ['5.41', '5.40']) { const r = await review(id, { version }); assert.deepEqual(r.notes, [words]); assert.equal(r.decisions.length, 4); assert.ok(r.decisions.every((d) => d.word && d.notes[0] === words)) }
     const at = { id, step: 9 }, one = await L.call('POST /api/library/answer', at), all = await L.call('POST /api/library/node', at), side = await L.finished(await L.call('POST /api/library/compare', at)); assert.deepEqual([one.notes, all.notes], [[words], [words]]); assert.equal(side.answers.length, 3); assert.ok(side.answers.every((a) => a.notes[0] === words))
@@ -105,6 +105,8 @@ test('what is not known about the game of a text, and hands that count at every 
     assert.deepEqual((await review(id, { against: { 2: 'QQ+' } })).notes, [words, GIVEN]); assert.deepEqual((await review(id, { against: { 2: 'wild' } })).notes, [words], 'a way of playing follows what the player does')
   }
   for (const id of ['cccccccc', 'dddddddd']) { const r = await review(id); assert.equal(r.notes, undefined); assert.ok(r.decisions.every((d) => !d.notes)); assert.deepEqual((await L.call('POST /api/library/answer', { id, step: 9 })).notes, []) }
+  // a question of a training in which it was told how the others play: the review judges without that, so the same decision can get another word
+  const told2 = (await review('eeeeeeee')).notes; assert.equal(told2.length, 1); assert.match(told2[0], /^In the training you knew how some of the others play/); assert.equal((await review('eeeeeeee', { against: { 2: 'wild' } })).notes, undefined)
   assert.deepEqual((await review('cccccccc', { against: { 2: 'QQ+' } })).notes, [GIVEN]); await L.close()
 })
 

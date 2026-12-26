@@ -295,7 +295,8 @@ function create(ctx) {
     })
     const good = decisions.filter((d) => d.word); if (!good.length) no('no-result', decisions[0].words)
     const totals = (list) => { const t = judging.total(list); return { judged: t.decisions, score: cut(t.score, 1), loss: cut(t.loss), count: t.count } }
-    const notes = [...spot.untold(spot.fromHand(hand, steps[0].step)), ...(Object.values(against || {}).some((x) => !Object.hasOwn(spot.STYLES, x)) ? ['The hands you gave were counted at every decision, whatever the player did before.'] : []),
+    const notes = [...spot.untold(spot.fromHand(hand, steps[0].step)), ...(hand.styled && !Object.keys(against || {}).length ? ['In the training you knew how some of the others play, and it counted there. It counts here only when you give them that way of playing below. Without it the judgement can be another one.'] : []),
+      ...(Object.values(against || {}).some((x) => !Object.hasOwn(spot.STYLES, x)) ? ['The hands you gave were counted at every decision, whatever the player did before.'] : []),
       ...(met ? [`What the solver knew about the others in this game counts here too, with the setting "${setting(trust)}".`] : [])]
     const group = (key, list) => Object.fromEntries(list.map((k) => [k, good.filter((d) => d[key] === k)]).filter(([, l]) => l.length).map(([k, l]) => [k, totals(l)])), { worst } = judging.total(good)
     return { version, build: good[0].build, at: Date.now(), seat: all ? 'all' : who, against: against && Object.keys(against).length ? against : null, unit: good[0].evUnit, ...totals(good), unclear: decisions.length - good.length, worst: worst && { step: worst.step, word: worst.word, loss: worst.lossBB },
