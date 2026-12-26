@@ -164,7 +164,7 @@ async function take(address) {
   const worst = async () => { await page.click('#review-worst'); await page.waitForSelector(OPEN); await wait(1200) }
 
   // ---- the explorer
-  const LEFT = -0.043      // a circle at the left edge of the part in the middle
+  const LEFT = -0.043, LIST = -0.13      // a circle at the left edge of the part in the middle; LIST: beside something that is as narrow as the list of the actions
   const heading = () => page.locator('.explorer-square h2').textContent(), moves = () => page.evaluate(() => [...document.querySelectorAll('.next-move')].map((b, at) => ({ at, text: b.textContent, share: parseFloat((/([\d.]+)%/.exec(b.textContent) || [0, 0])[1]) })))
   const settled = async (act) => { const old = await heading(); await act(); await page.waitForFunction((old) => document.querySelector('.explorer-square h2').textContent !== old, old, { timeout: 60000 }); await wait(500) }
   /** One step on: the most frequent action that begins with one of these words. */
@@ -264,12 +264,12 @@ async function take(address) {
       await library(); await view(1200, 2300); await openHand(await goodHand()); await worst(); await page.click(OPEN + ' button:has-text("Compare the solvers")'); await until((s) => !s.library.job && s.library.last?.what === 'compare', LONG); await said(); await wait(900); await shot('compare', { clip: await around([OPEN + ' h4:has-text("side by side")', OPEN + ' table', OPEN + ' table + *'], 14) })
     },
     async chart() {
-      await view(1200, 1190); await part('explorer'); await page.waitForSelector('.next-move'); await page.selectOption('#chart-players', '6'); await page.selectOption('#chart-position', { label: 'BTN' }); await wait(1500); await page.click('.explorer-square .combo:has-text("A5s")'); await wait(600)
-      await shot('chart', { clip: await around('#p-library', 0), places: { form: ['.explorer-form h3', 0.95], moves: ['.next-moves', LEFT, 0.3], own: ['#explorer-amount', 2.9], view: ['#explorer-view', 1.1], square: ['.explorer-square .matrix-box', LEFT], hand: ['.explorer-side .one-kind', 0.72], groups: ['.explorer-side h3:has-text("Groups of hands")', 0.55] } })
+      await view(1280, 1190); await part('explorer'); await page.waitForSelector('.next-move'); await page.selectOption('#chart-players', '6'); await page.selectOption('#chart-position', { label: 'BTN' }); await wait(1500); await page.click('.explorer-square .combo:has-text("A5s")'); await wait(600)
+      await shot('chart', { clip: await around('#p-library', 0), places: { form: ['.explorer-form h3', 0.95], moves: ['.next-moves', LIST, 0.3], own: ['.own-move', LIST, 0.7], view: ['#explorer-view', 1.1], square: ['.explorer-square .matrix-box', LEFT], hand: ['.explorer-side .one-kind', 0.72], groups: ['.explorer-side h3:has-text("Groups of hands")', 0.55] } })
     },
     async explorer() {
-      await view(1200, 1190); for (const flop of ['Kh 7d 2c', 'Qs 8h 3d', 'As 9c 4d']) { await toFlop(flop); if (await known() >= 0.6) break } if (await known() < 0.6) throw new Error('On none of these flops the solver knows what to do with most of the hands')
-      await shot('explorer', { clip: await around('#p-library', 0), places: { way: ['.way', LEFT], back: ['#explorer-back', -0.33], moves: ['.next-moves', LEFT, 0.3], view: ['#explorer-view', 1.08], groups: ['.explorer-side h3:has-text("Groups of hands")', 0.55], holders: ['.explorer-side h3:has-text("What the players can have")', 0.8] } })
+      await view(1280, 1190); for (const flop of ['Kh 7d 2c', 'Qs 8h 3d', 'As 9c 4d']) { await toFlop(flop); if (await known() >= 0.6) break } if (await known() < 0.6) throw new Error('On none of these flops the solver knows what to do with most of the hands')
+      await shot('explorer', { clip: await around('#p-library', 0), places: { way: ['.way', LEFT], back: ['#explorer-back', 1.17], moves: ['.next-moves', LIST, 0.3], view: ['#explorer-view', 1.08], groups: ['.explorer-side h3:has-text("Groups of hands")', 0.55], holders: ['.explorer-side h3:has-text("What the players can have")', 0.8] } })
     },
     async river() {
       await view(1200, 1500); await toFlop('Kh 7d 2c'); await next('Bet'); await next('Call'); await deal('9s'); await next('Check'); await next('Check'); await deal('4h'); await next('Check'); await page.click('#explorer-solve')

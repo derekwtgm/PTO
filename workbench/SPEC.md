@@ -762,7 +762,7 @@ opened for the first time. It asks for data only while it can be seen, and again
 | `values.js` | how the answers of the solver are shown: bars, judgement, what the others can hold, the comparison. It asks for nothing |
 | `matrix.js` | the square of the 169 kinds of hands: how often each action is taken, weights, values; painting with the mouse and the keys; the same as a small picture. It asks for nothing |
 | `ranges.js` | the kept ranges, their text beside the square, and `createOpponents`: hands or ways of playing that the user gives the other players (explorer, review, "What if …") |
-| `explorer.js` | charts before the flop, the walk through a hand, groups of hands, what every player can have, one hand with its values, solved rivers |
+| `explorer.js` | charts before the flop, the walk through a hand, groups of hands, what every player can have, one hand with its values, solved rivers. When the form speaks of something else than the place that is shown, this place turns grey, a line says what it is for, and the button for the new chart is in sight. The choices stand beside the square, and the 13 rows share the height that is left |
 | `training.js` | scenarios, a training with one question at a time, its summary; the part Progress |
 
 Ways from part to part: `go('review', id)`, `go('review', { id, step })`, `go('review', { calculation })`, `go('explorer', { id, step })`, `go('explorer', { spot })`, `go('explorer', { calculation })`,
