@@ -86,6 +86,10 @@ test('no question comes twice, and a training ends with a sentence when nothing 
   // two players, one raise possible, only pairs of one group: there are few different questions
   const few = { situation: { players: 2, depthBB: 2 }, position: 'BTN/SB', filters: { pot: 'unopened', cards: 'big-pair' } }, all = await through(T, await T.start(few, 50, 1)); assert.equal(all.views.length, 5, 'TT, JJ, QQ, KK and AA'); assert.deepEqual(all.views.map((v) => hex(v.question.here.cards[0])[0]).sort(), ['A', 'J', 'K', 'Q', 'T'])
   assert.equal(all.end.state, 'over'); assert.match(all.end.text, /^No other situation was found .*new in this training\.$/); assert.equal(all.end.session.why, all.end.text); assert.ok(all.end.session.ended); assert.equal(all.end.session.skipped, 5)
+  // the same when the app is started again after every question
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'eightmax-training-')), parts = []; let id
+  for (let n = 1; n <= 5; n++) { const U = trainer(player(), { dir, keep: n < 5 }), v = id ? await U.look(id) : await U.start(few, 50, 1); id ??= v.session.id; parts.push(sameness(v.question)); await U.call('POST training/skip', { id, question: n }); await U.close() }
+  assert.deepEqual(parts, all.views.map((v) => sameness(v.question)))
   // with two big blinds nobody can raise twice. Of a training without a question nothing stays, also when it takes longer than the page waits
   await T.close(); const never = { ...few, filters: { ...few.filters, pot: '3bet' } }, says = /no situation that fits this scenario\. Take out some of the filters\.$/
   for (const wait of [undefined, 20]) {
@@ -172,11 +176,13 @@ test('close decisions only: another kind of move is worth almost as much, and mo
 
 test('the emergency stop: nothing is asked any more until somebody goes on, and nothing is lost', async () => {
   let slow = false; const usual = player().reply, solver = player(); solver.reply = async (q) => { if (slow) await never(); return usual(q) }
-  const T = trainer(solver), v = await T.start('ready-turn', 6, 8), { id } = v.session, whole = await through(trainer(player()), await trainer(player()).start('ready-turn', 1, 8)).catch(() => null); assert.ok(whole === null || true)
-  slow = true; const { legal } = v.question.here, own = { type: 'raise', amount: Math.round((legal.minRaiseTo + legal.maxRaiseTo) / 2) + 7 }, waiting = [T.answer(id, 1, own), T.answer(id, 1, own), T.start('ready-flop-bet', 3, 1)].map((x) => x.then(() => 'done', (e) => e)); await sleep(50)
-  T.training.halt(); const out = await Promise.all(waiting); assert.deepEqual(out.map((e) => [e.name, e.code]), Array(3).fill(['UserError', 'aborted'])); assert.match(out[0].message, /^The calculation was stopped\. Nothing of this training is lost/)
+  const T = trainer(solver), v = await T.start('ready-turn', 6, 8), { id } = v.session
+  slow = true; const { legal } = v.question.here, own = { type: 'raise', amount: Math.round((legal.minRaiseTo + legal.maxRaiseTo) / 2) + 7 }, waiting = [T.answer(id, 1, own), T.answer(id, 1, own), T.skip(id, 1), T.start('ready-flop-bet', 3, 1)].map((x) => x.then(() => 'done', (e) => e)); await sleep(50)
+  T.training.halt(); const out = await Promise.all(waiting); assert.deepEqual(out.map((e) => [e.name, e.code]), Array(4).fill(['UserError', 'aborted'])); assert.match(out[0].message, /^The calculation was stopped\. Nothing of this training is lost/)
   await T.training.idle(); const had = solver.asked.length; await sleep(80); assert.equal(solver.asked.length, had, 'silence'); assert.equal(solver.open, 0); assert.equal((await T.call('GET training')).sessions.length, 1, 'the training that had not begun is not kept')
-  slow = false; const on = await T.look(id); assert.equal(on.question.question, 1); assert.equal(bare(on), bare(v)); await sleep(50); assert.equal(solver.asked.length, had, 'to look at the open question starts nothing'); const a = await T.answer(id, 1, own); assert.equal(a.answer.judgement.amount, own.amount); assert.deepEqual(T.log, [], 'a stop is not a fault'); await T.close()
+  slow = false; const on = await T.look(id); assert.equal(on.question.question, 1); assert.equal(bare(on), bare(v)); await sleep(50); assert.equal(solver.asked.length, had, 'to look at the open question starts nothing'); const a = await T.answer(id, 1, own); assert.equal(a.answer.judgement.amount, own.amount); assert.deepEqual(T.log, [], 'a stop is not a fault')
+  // somebody has gone on, so the next questions are prepared again, also after a look at another training in between
+  await T.look(id); await T.start('ready-flop-bet', 1, 1); const then = await quiet(T, solver); await T.look(id); assert.ok(await quiet(T, solver) > then); await T.close()
 })
 
 test('faults of the solver: a sentence, nothing lost, and the same question when it works again', async () => {
@@ -221,7 +227,9 @@ test('a question becomes a hand of the library: all cards, the move of the user 
 test('a judgement with the values that are known already is the same as one that asks the solver', async () => {
   const solver = player(), L = library(solver), h = story({ stacks: [10000, 4000, 10000], play: 'r250 f c k r300 r900 c', cards: { 0: 'AhKd', 2: '9h9d' } }), s = spot.fromHand(h, 5), known = await L.study.decision(s, { effort: 3, judge: true }), { legal } = spot.play(s), had = solver.asked.length
   for (const { type, amount } of known.answer.choices) assert.deepEqual(await L.study.weigh(s, { type, amount }, { known, hands: false }), await L.study.weigh(s, { type, amount }, { hands: false })); assert.equal(solver.asked.length, had + known.answer.choices.length, 'only those without the values ask'); assert.deepEqual(known.notes, [])
-  const n = solver.asked.length; await L.study.weigh(s, { type: 'raise', amount: legal.minRaiseTo + 33 }, { known, hands: false }); assert.equal(solver.asked.length, n + 1, 'another size is asked for'); assert.deepEqual(read(solver.asked.at(-1)).sections.also[0], [legal.minRaiseTo + 33]); await L.close()
+  const n = solver.asked.length; await L.study.weigh(s, { type: 'raise', amount: legal.minRaiseTo + 33 }, { known, hands: false }); assert.equal(solver.asked.length, n + 1, 'another size is asked for'); assert.deepEqual(read(solver.asked.at(-1)).sections.also[0], [legal.minRaiseTo + 33])
+  // what is known already is used again and again, so a judgement must not write into it
+  const old = await L.study.decision(s, { version: '5.40', effort: 3, judge: true }), was = structuredClone(old.notes), { type, amount } = old.answer.choices[0]; for (let i = 0; i < 2; i++) assert.ok((await L.study.weigh(s, { type, amount }, { version: '5.40', known: old })).notes.length > was.length); assert.deepEqual(old.notes, was); await L.close()
 })
 
 test('two trainings side by side: the one that is used prepares its questions, and nobody who waits is stopped', async () => {
@@ -241,5 +249,5 @@ test('requests that make no sense are refused with a sentence, and a full librar
   for (const n of [0, 201, 1.5, -1]) await refuses(T.start('ready-turn', n), 'bad-number', /1 to 200/); await refuses(T.start('nobody'), 'no-scenario', /not there any more/); await refuses(T.start(7), bad, /./); await refuses(T.start(), bad, /./); await refuses(T.start({ street: 'x' }), 'bad-scenario', /"x"/); await refuses(T.look('nobody'), 'no-training', /./); await refuses(T.look(id, 'x'), 'no-question', /./)
   for (const [name, x] of [['title', 5], ['note', {}]]) await refuses(T.call('POST training/keep', { id, question: 1, [name]: x }), bad, /./)
   assert.equal(bare(await T.look(id)), bare(v)); await T.close()
-  const solver = player(), U = trainer(solver, { most: 1 }), one = await U.start('ready-turn', 5, 1); await refuses(U.start('ready-turn', 5, 2), 'library-full', /full/); const had = await quiet(U, solver); await sleep(40); assert.equal(solver.asked.length, had); await U.skip(one.session.id, 1); await refuses(U.skip(one.session.id, 2), 'library-full', /full/); assert.equal((await U.look(one.session.id)).question.question, 2, 'what could not be written down stays open'); await U.close()
+  const solver = player(), U = trainer(solver, { most: 1 }), one = await U.start('ready-turn', 5, 1); await refuses(U.start('ready-turn', 5, 2), 'library-full', /full/); const had = solver.asked.length; assert.ok(await quiet(U, solver) <= had + 1, 'no more questions are made for a training that could not begin'); await U.skip(one.session.id, 1); await refuses(U.skip(one.session.id, 2), 'library-full', /full/); assert.equal((await U.look(one.session.id)).question.question, 2, 'what could not be written down stays open'); await U.close()
 })
