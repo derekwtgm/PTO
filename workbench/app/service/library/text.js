@@ -2,7 +2,7 @@
 // Hands as text: reading the line-by-line form in which many poker programs write finished hands, and writing it; the app's own complete form
 // (JSON), and a table for a spreadsheet. The form is recognised by its lines, not by who has written it. Every hand that is read is played
 // again through the rules of the app, and what does not add up is refused with its line and the reason (docs/study-library.md).
-const { complete, begin, strength, madeOf, shown, isCards, whole, STREETS, CARDS, SEATS } = require('./walk.js'), { cardOf, nameOfCard } = require('./ranges.js'), { possible } = require('../decision.js')
+const { complete, begin, walk, strength, madeOf, shown, isCards, whole, STREETS, CARDS, SEATS } = require('./walk.js'), { cardOf, nameOfCard } = require('./ranges.js'), { possible } = require('../decision.js'), { money, LATE } = require('./spot.js')
 
 const FORMAT = 'eightmax-workbench-hands', VERSION = 1
 const isObject = (x) => x !== null && typeof x === 'object' && !Array.isArray(x), sum = (list) => list.reduce((a, b) => a + b, 0)
@@ -109,9 +109,14 @@ function stakesIn(game) {
 
 // ---------------------------------------------------------------- one hand of a text
 
+/** What writeText() says at the end of a hand about its game, because no usual text says it: see rulesIn(). */
+const RULE = /^game: (prizes|other tables|rake) (.+)$/i
+/** The rules of a game that stand beside a hand, checked as in every situation. null: they are not right, so nobody knows them, and every review says so. */
+const ruled = (x) => { try { return money(x) } catch (e) { if (e.name !== 'UserError') throw e; return null } }
+
 /** Everything that stands in the lines of one hand, in their order, without judging it: who sits where, what was said about the game, and what happened. */
 function gather(lines, from, to) {
-  const s = { from, seats: new Map(), head: [], events: [], posts: [], cards: new Map(), dealt: [], inside: new Set(), collected: [], told: [], back: [], button: null, me: null, rake: null, fees: [], board: null, unfinished: false }, first = Math.min(to, from + MOST.before); let n = from, over = false, size = 0
+  const s = { from, seats: new Map(), head: [], events: [], posts: [], cards: new Map(), dealt: [], inside: new Set(), collected: [], told: [], back: [], button: null, me: null, rake: null, fees: [], board: null, unfinished: false, rules: {} }, first = Math.min(to, from + MOST.before); let n = from, over = false, size = 0
   const button = (line) => { const m = /\bseat\s*#?\s*(\d{1,2})\s+is\s+(?:the\s+)?(?:button|dealer)\b/i.exec(line) || /\b(?:button|dealer)\b(?:\s+is)?\s*:?\s*(?:in|at)?\s*seat\s*#?\s*(\d{1,2})\b/i.exec(line); if (m) s.button = Number(m[1]); return !!m }
   for (; n < first && !SEAT.test(lines[n]); n++) if (lines[n]) { if (s.head.length < MOST.head) s.head.push(lines[n]); button(lines[n]) }
   if (n === first) no(from, 'The seats of the players are missing in this hand.')
@@ -138,10 +143,10 @@ function gather(lines, from, to) {
     const event = (type, more) => { if (s.events.length >= MOST.actions) no(at, TOO_MANY); s.events.push({ p, type, text: null, all, n: at, ...more }) }, much = () => { if (!amounts.length) no(at, 'The text does not say how much this player bets here.') }
     s.inside.add(p)
     if (is(/^(?:posts?|straddles?|small blind|big blind|antes?|pays?|paid|puts?)\b/)) {
-      if (is(/\b(?:dead|missed|returning|both|blinds)\b|small\s*(?:&|and|\+|\/)\s*big/)) no(at, 'A player pays a missed blind here. The library has no place for that.')
-      const kind = is(/\bantes?\b/) ? 'ante' : is(/\bstraddle/) ? 'straddle' : is(/\bsmall blind\b|\bsb\b/) ? 'sb' : is(/\bbig blind\b|\bbb\b/) ? 'bb' : null
-      if (!kind || !amounts.length) no(at, 'It is not clear what this player pays here.')
-      s.posts.push({ p, kind, text: amounts[0], all, n: at })
+      // "small & big blinds $1.50", "dead blind $0.50", only "posts $1": who is new at the table or has missed a blind pays one out of turn (late). What it is follows from the sum
+      const ante = is(/\bantes?\b/), sb = is(/\bsmall blind\b|\bsb\b/), bb = is(/\bbig blind\b|\bbb\b/), missed = (sb && bb) || is(/\b(?:dead|missed|returning|both|blinds|out of position)\b|small\s*(?:&|and|\+|\/)\s*big/), kind = missed ? 'late' : ante ? 'ante' : is(/\bstraddle/) ? 'straddle' : sb ? 'sb' : bb ? 'bb' : is(/^posts?\b/) ? 'late' : null
+      if (!kind || !amounts.length || (missed && ante)) no(at, VAGUE)
+      for (const x of kind === 'late' ? amounts : amounts.slice(0, 1)) s.posts.push({ p, kind, text: x, all, n: at, dead: !bb && (sb || is(/\bdead\b/)), vague: kind === 'late' && !missed })
     } else if (is(/^folds?\b/)) { own(p, text, at); event('fold') } else if (is(/^checks?\b/)) event('check')
     else if (is(/^calls?\b/)) event('call', { text: amounts[0] ?? null })
     else if (is(/^bets?\b/)) { much(); event('raise', { text: amounts[0], bet: true }) }
@@ -163,6 +168,7 @@ function gather(lines, from, to) {
       continue
     }
     if (p) { act(p, text, n); continue }
+    const rule = (over || s.unfinished) && RULE.exec(line); if (rule) { const name = rule[1].toLowerCase(); s.rules[name] = (s.rules[name] ? s.rules[name] + ', ' : '') + rule[2]; continue }
     if (/^(?:\*{2,}|-{3,})|^(?:flop|turn|river)\b\W*\[/i.test(line)) {
       const word = line.toLowerCase(), one = word.search(/\b(?:first|second|third|1st|2nd|3rd)\b/); if (/\btwice\b/.test(word) || (one >= 0 && /\b(?:flop|turn|river|board|show\s?down)\b/.test(word.slice(one)))) no(n, TWICE)
       if (/\bsummary\b/.test(word)) over = true
@@ -189,7 +195,7 @@ const READINGS = ['added', 'to', 'by'], AHEAD = 20
 /** What the clear hands of a text have shown about the unclear ones, because a text says a thing the same way everywhere: how often each reading was the only one that fits, and whether chips that nobody called count as won. */
 const habits = () => ({ added: 0, to: 0, by: 0, counted: false, asked: false })
 /** What the user must know about a hand that was read. RAISES also stands beside the hand itself. */
-const RAISES = 'The raises in this text can be meant in more than one way. Please compare the pot.', CLOCKS = 'The time zone of this text is not known. Its times were read as on the clock of this PC.'
+const RAISES = 'The raises in this text can be meant in more than one way. Please compare the pot.', VAGUE = 'It is not clear what this player pays here.', CLOCKS = 'The time zone of this text is not known. Its times were read as on the clock of this PC.'
 
 /**
  * The hand of these lines: { made (what complete() of walk.js gives), about (what else is known), reading (what its raises with a single number were taken for), unsure (can it also have been another hand?), notes (what the user must know: [[what it is about, sentence], …]) }.
@@ -210,7 +216,11 @@ function readLines(lines, from, to, number, habit = habits(), first = null) {
   const written = stakesIn(game), sums = [...players.map((p) => ({ text: p.stack, n: p.n })), ...[...s.posts, ...s.events, ...s.collected, ...s.told, ...s.back, s.rake].filter((x) => x?.text), ...s.fees, ...written.map((text) => ({ text, n: from }))], point = pointOf(sums.map((x) => x.text)), value = (x) => numberIn(x, point)
   const behind = (x) => (point ? (bare(x).split(point)[1] || '').length : 0), theSum = ({ text }) => 'The sum ' + (text.length > MOST.sum ? text.trim().slice(0, MOST.sum) + '…' : text.trim()), odd = sums.find(({ text }) => text.length > MOST.sum || !Number.isFinite(value(text)) || behind(text) > MOST.digits); if (odd) no(odd.n, theSum(odd) + ' cannot be read.')
   const digits = sums.reduce((a, x) => Math.max(a, behind(x.text)), 0), sign = players.map((p) => /\p{Sc}/u.exec(p.stack)?.[0]).find(Boolean) || '', cents = Math.max(digits, sign ? 2 : 0), of = (kind) => s.posts.filter((x) => x.kind === kind)
-  const [small, small2] = of('sb'), [big, big2] = of('bb'), [straddle, straddle2] = of('straddle'), twice = small2 || big2 || straddle2; if (twice) no(twice.n, 'More than one player pays this blind. The library has no place for that.')
+  // the two blinds are those of the first players after the button. Everybody else who pays one pays it out of turn, and only in a cash game there is that
+  const told = s.button === null ? null : s.seats.get(s.button), next = (p, by) => players[(players.indexOf(p) + by + players.length) % players.length], due = (list, p) => list.find((x) => x.p === p) || list[0], small = due(of('sb'), seat.has(told) && next(told, n2 ? 0 : 1)), big = due(of('bb'), small && next(small.p, 1)), [straddle, twice] = of('straddle')
+  const late = s.posts.filter((x) => !['ante', 'straddle'].includes(x.kind) && x.p !== small?.p && x.p !== big?.p), [odd1] = late
+  if (twice || (odd1 && tournament)) no((twice || odd1).n, 'More than one player pays this blind. The library has no place for that.')
+  if (odd1 && (!small || !big)) no(odd1.n, odd1.vague ? VAGUE : 'A player pays a missed blind here, but nobody pays the ' + (small ? 'big' : 'small') + ' blind. The library has no place for that.')
   // two equal numbers in the first line are the blinds only when nobody who had chips left has paid another one
   const left = (x) => x && Math.abs(value(x.p.stack) - sum(s.posts.filter((y) => y.p === x.p).map((y) => value(y.text)))) > 1e-9, stakes = written.length && value(written[0]) === value(written[1]) && [small, big].some((x) => left(x) && value(x.text) !== value(written[1])) ? [] : written
   let factor = 10 ** cents; const blind = Math.max(0, ...[big?.text, stakes[1]].filter(Boolean).map(value)); while (blind > 0 && blind * factor < 20 && factor < 1e9) factor *= 10
@@ -228,24 +238,29 @@ function readLines(lines, from, to, number, habit = habits(), first = null) {
     if (told === undefined || (post && chips(told) < chips(post.text))) no(post ? post.n : from, 'It is not known how large the ' + name + ' blind is: the player who pays it had not enough chips, and the first line of the hand does not say it.')
     return chips(told)
   }
-  const bb = size(big, stakes[1], 'big'), sb = size(small, stakes[0], 'small'), only = big && antes.length <= 1 && (antes[0]?.p ?? big.p) === big.p
+  const bb = size(big, stakes[1], 'big'), sb = size(small, stakes[0], 'small'), posts = [...Map.groupBy(late, (x) => x.p)].map(([p, list]) => {
+    const got = sum(list.map((x) => chips(x.text))), all = paid(p) === before.get(p), dead = list.every((x) => x.dead), live = got > bb ? bb : dead || (got === sb && sb < bb && list.every((x) => x.kind === 'late')) ? 0 : got
+    if (!(got === sb + bb || got === (live ? bb : sb) || (all && got < (dead ? sb : sb + bb)))) no(list[0].n, list[0].vague ? VAGUE : p.name + ' pays ' + say(got) + ' as a missed blind here, but ' + (dead ? say(sb) : say(bb) + ', ' + say(sb) + ' or both') + ' would be right.')
+    return { seat: seat.get(p), live, dead: got - live }
+  })
+  const only = big && antes.length <= 1 && (antes[0]?.p ?? big.p) === big.p
   // the ante is what was paid. When those who pay it had not enough for a whole one, the first line knows it
   const most = Math.max(0, ...antes.map((x) => chips(x.text))), short = (p) => paid(p) === before.get(p), named = stakes[2] ? chips(stakes[2]) : 0, ante = named > most && (antes.length ? antes.every((x) => short(x.p)) : big && short(big.p)) ? named : most
 
   // the button is before the player who pays the small blind (with two players it is this player). In the text it can also lie at an empty seat
-  const told = s.button === null ? null : s.seats.get(s.button), next = (p, by) => players[(players.indexOf(p) + by + players.length) % players.length], dealer = small ? (n2 ? small.p : next(small.p, -1)) : seat.has(told) ? told : big ? next(big.p, n2 ? -1 : -2) : null
+  const dealer = small ? (n2 ? small.p : next(small.p, -1)) : seat.has(told) ? told : big ? next(big.p, n2 ? -1 : -2) : null
   if (!dealer) no(from, 'It is not known who has the dealer button.')
   if (small && seat.has(told) && told !== dealer && !n2) no(small.n, 'The small blind is not paid by the first player after the dealer button. The library has no place for that.')
 
-  const raw = { sb, bb, ante, anteType: !ante ? 'none' : only ? 'big' : 'each', straddle: straddle ? chips(straddle.text) : 0, dealer: seat.get(dealer), you: null, board: [], actions: [], ...(unit && { unit }),
+  const raw = { sb, bb, ante, anteType: !ante ? 'none' : only ? 'big' : 'each', straddle: straddle ? chips(straddle.text) : 0, ...(posts.length && { posts }), dealer: seat.get(dealer), you: null, board: [], actions: [], ...(unit && { unit }),
     players: players.map((p) => ({ seat: seat.get(p), before: before.get(p), cards: s.cards.get(p) || null, ...nameIn(p.name) })) }
   const player = new Map(players.map((p) => [seat.get(p), p])), where = []; let unclear = false, counted = habit.counted      // where: the line of each action; unclear: was there a raise with a single number? counted: did chips that nobody called count as won?
   /** What the rules say about a hand stands with the line of the action it is about. */
   const judged = (f, last) => { try { return f() } catch (e) { if (e.code !== 'impossible') throw e; return no(e.step === null ? last : where[e.step] ?? last, e.message) } }
   const start = judged(() => begin(raw), straddle ? straddle.n : from), hidden = new Set([...s.cards].filter(([p]) => seat.has(p)).flatMap(([, list]) => list))
   for (const p of players) {      // what everybody has paid before the cards must be what the rules ask for
-    const due = start.p[seat.get(p)], mine = s.posts.filter((x) => x.p === p)
-    for (const [list, want, name] of [[mine.filter((x) => x.kind === 'ante'), due.antePaid, 'ante'], [mine.filter((x) => x.kind !== 'ante'), due.bet, 'blind']]) { const got = sum(list.map((x) => chips(x.text))); if (got !== want) no(list[0]?.n ?? from, p.name + (got ? ' pays ' + say(got) : ' pays nothing') + ' as ' + (name === 'ante' ? 'an ante' : 'a blind') + ' here, but ' + (want ? say(want) + ' would be right.' : 'nothing was due.')) }
+    const due = start.p[seat.get(p)], mine = s.posts.filter((x) => x.p === p), dead = posts.find((x) => x.seat === seat.get(p))?.dead || 0
+    for (const [list, want, name] of [[mine.filter((x) => x.kind === 'ante'), due.antePaid - dead, 'ante'], [mine.filter((x) => x.kind !== 'ante'), due.bet + dead, 'blind']]) { const got = sum(list.map((x) => chips(x.text))); if (got !== want) no(list[0]?.n ?? from, p.name + (got ? ' pays ' + say(got) : ' pays nothing') + ' as ' + (name === 'ante' ? 'an ante' : 'a blind') + ' here, but ' + (want ? say(want) + ' would be right.' : 'nothing was due.')) }
   }
   const last = (s.collected[0] || s.told[0] || s.events.at(-1))?.n ?? from      // where the end of the hand stands
 
@@ -294,7 +309,8 @@ function readLines(lines, from, to, number, habit = habits(), first = null) {
   }
 
   const open = s.dealt.filter((x) => x.open).map((x) => x.p), hero = s.me || (open.length === 1 ? open[0] : open.length ? open.find((p) => /^hero$/i.test(p.name)) : s.dealt.length === 1 ? s.dealt[0].p : null)
-  const when = whenIn(head, first), about = { ref: number, playedAt: when?.at ?? null, kind: tournament ? 'tournament' : 'cash', origin: 'import', hero: hero ? seat.get(hero) : null, rules: { rakePercent: tournament ? 0 : null, rakeCapBB: tournament ? 0 : null }, ...(unit && { unit }) }
+  const rake = /^(\d*\.?\d+)%(?:, at most (\d*\.?\d+) BB)?/.exec(s.rules.rake || ''), known = tournament ? s.rules.prizes && ruled({ kind: 'tournament', bb, prizes: s.rules.prizes, others: (s.rules['other tables'] || '').replaceAll(' BB', '') }) : rake && ruled({ kind: 'cash', bb, rakePercent: Number(rake[1]), rakeCapBB: Number(rake[2] || 0) })
+  const when = whenIn(head, first), about = { ref: number, playedAt: when?.at ?? null, kind: tournament ? 'tournament' : 'cash', origin: 'import', hero: hero ? seat.get(hero) : null, rules: { rakePercent: tournament ? 0 : null, rakeCapBB: tournament ? 0 : null, ...(known && (tournament ? { prizes: known.prizes, others: known.others } : { rakePercent: known.rakePercent, rakeCapBB: known.rakeCapBB })) }, ...(unit && { unit }) }
   const fits = []; let made = null, problem = null, unsure = false
   for (const reading of READINGS.slice().sort((a, b) => habit[b] - habit[a])) {
     try { const m = judged(() => complete(play(reading)), last); fits.push(reading); if (!made) { made = m; habit.counted = counted } unsure ||= m.hand.actions.some((a, i) => a.amount !== made.hand.actions[i]?.amount) } catch (e) { if (!(e instanceof Unreadable)) throw e; if (!problem || e.n > problem.n) problem = e }      // the reading that comes furthest is the likely one
@@ -302,7 +318,7 @@ function readLines(lines, from, to, number, habit = habits(), first = null) {
   }
   if (!made) throw problem
   if (unclear && fits.length === 1) habit[fits[0]]++
-  return { made, about, unsure, reading: fits[0], notes: [...(when && !when.zone ? [['zone', CLOCKS]] : []), ...(when?.order ? [['order', when.order]] : [])] }
+  return { made, about, unsure, reading: fits[0], notes: [...(when && !when.zone ? [['zone', CLOCKS]] : []), ...(when?.order ? [['order', when.order]] : []), ...(posts.length ? [['late', LATE]] : [])] }
 }
 /** The name of a player, tidy. "Player 3" is what the app itself writes for somebody without a name. */
 const nameIn = (x) => { const name = x.replace(/\s+/g, ' ').trim().slice(0, 60).trim(); return name && !/^player \d$/i.test(name) ? { name } : {} }
@@ -370,7 +386,9 @@ function* readJson(text) {
   if (all !== null) {
     if (isObject(all) && Array.isArray(all.hands) && all.version > VERSION) { yield { line: 1, reason: newer, over: true }; return }
     const list = Array.isArray(all) ? all : Array.isArray(all.hands) ? all.hands : [all]; if (!list.length) yield { line: 1, reason: 'There is no hand in this file.' }
-    for (const [i, x] of list.entries()) yield one(x, filled === list.length + 2 ? i + 2 : 1)
+    const session = all.format === SESSION ? { config: all.session?.config, by: Map.groupBy(Array.isArray(all.decisions) ? all.decisions.filter(isObject) : [], (d) => d.table + '|' + d.hand) } : null
+    if (session && (all.session?.source ?? 'simulator') !== 'simulator') { yield { line: 1, reason: 'This file holds hands of a bot platform. The app saves too little about them to play them again.', over: true }; return }
+    for (const [i, x] of list.entries()) { if (i % 100 === 99) yield null; yield one(x, filled === list.length + 2 ? i + 2 : 1, session) }
     return
   }
   // damaged, a part of such a file, or one hand in each line: every line for itself
@@ -384,7 +402,32 @@ function* readJson(text) {
     yield one(hand, n)
   }
 }
-function one(x, line) { try { const raw = fromJson(x); return { line, made: complete(raw), about: raw, notes: raw.unsure ? [['raises', RAISES]] : [] } } catch (e) { return { ...refused(e, line), line } } }
+/** session: what stands beside the hands in a file of the page History. */
+function one(x, line, session = null) { try { const raw = session ? ofSession(x, session) : isObject(x) && x.format === RECORDED ? recorded(x) : fromJson(x); return { line, made: complete(raw), about: raw, notes: [...(raw.unsure ? [['raises', RAISES]] : []), ...(raw.posts?.length ? [['late', LATE]] : [])] } } catch (e) { return { ...refused(e, line), line } } }
+
+/** The file that the page History saves, and the recorded hands of 6.4 to 6.6. */
+const SESSION = 'eightmax-workbench-session', RECORDED = 'eightmax-workbench-recorded-hand'
+/** A hand from a file of the page History: the kind of the game, its prizes, its rake and the player are found as for a hand that is kept there. hands.js needs this file first, so it is asked for only here. */
+function ofSession(x, { config, by }) {
+  fromJson(x); const { fromHistory } = require('./hands.js'); try { return fromJson(fromHistory({ hand: x, decisions: by.get(x.table + '|' + x.hand) || [], config: isObject(config) ? config : null })) } catch (e) { if (e.name !== 'UserError') throw e; return no(0, e.message) }
+}
+/**
+ * A hand that Workbench 6.4 to 6.6 had recorded for its page "Solver analysis". Everything that is needed stands in it, only in other words: cards like "As", what somebody raises to as "to", and in
+ * the winnings the chips that nobody had called. Who the user was is not said; hero is the player whose decision such a hand was made for, when there was one.
+ */
+function recorded(x) {
+  const bad = (reason) => no(0, reason), cards = (list) => (Array.isArray(list) ? list.map((c) => cardOf(c) ?? -1) : null), all = (list) => listOf(list, MOST.actions, isObject), { game: g, result: r } = x
+  if (x.version !== 1) bad('This hand was recorded in a form that this version of EightMax Workbench does not know.'); if (!isObject(g) || !all(x.players) || !all(x.actions) || !(r === null || isObject(r))) bad('This recorded hand is damaged.')
+  const cup = g.classification === 'tournament', c = isObject(x.tournamentContext) ? x.tournamentContext : {}, left = listOf(c.otherStacks, 1e5, (y) => number(y, 0, 1e12)) ? c.otherStacks.slice().sort((a, b) => b - a) : [], total = listOf(c.payouts, 1000, (y) => number(y, 0, 1e15)) ? sum(c.payouts) : 0
+  const others = [...Map.groupBy(left, new Set(left).size > 10 ? (y, i) => Math.floor(i * 10 / left.length) : (y) => y).values()].map((l) => ({ players: l.length, stackBB: Math.round(sum(l) / l.length / g.bb * 100) / 100 }))      // a situation has room for ten groups; similar stacks share one then
+  const seats = x.players.filter((p) => p.dealtIn === true), rake = isObject(g.rake) ? { rakePercent: g.rake.percent, rakeCapBB: (g.rake.capsByPlayers?.[seats.length] ?? g.rake.cap ?? 0) / g.bb } : { rakePercent: 0, rakeCapBB: 0 }
+  const raw = fromJson({ origin: 'import', kind: cup ? 'tournament' : 'cash', hero: x.actions[x.source?.scenario?.heroActionIndex]?.seat ?? null, sb: g.sb, bb: g.bb, ante: g.ante, anteType: { individual: 'each', 'big-blind': 'big' }[g.anteType] || 'none', straddle: x.straddleSeat >= 0 && isObject(g.straddle) ? g.straddle.amount : 0, dealer: x.button,
+    board: cards(x.board), rake: r?.rake ?? 0, players: seats.map((p) => ({ seat: p.seat, before: p.startStack, cards: cards(p.holeCards) })), actions: x.actions.map((a) => ({ seat: a.seat, type: a.type, amount: a.to })), ...(r ? { winners: [] } : { unfinished: true }),
+    rules: { ...rake, prizes: total > 0 ? c.payouts.filter((y) => y > 0).map((y) => Math.round(y / total * 1e5) / 1e3) : null, others: others.length ? others : null } })
+  if (!r) return raw; if (!listOf(r.awards, MOST.seats, (y) => whole(y))) bad('The result of this hand cannot be read.')
+  complete({ ...raw, unfinished: true }); const { refunds } = walk(raw).ledger.pots()      // first everything but the winners is looked at: walk() does not check stacks and blinds
+  return { ...raw, winners: r.awards.map((amount, seat) => ({ seat, amount: amount - sum(refunds.filter((b) => b.seat === seat).map((b) => b.amount)) })).filter((w) => w.amount > 0) }
+}
 
 const number = (x, least, most) => typeof x === 'number' && x >= least && x <= most, words = (x, most) => typeof x === 'string' && x.length <= most, listOf = (x, most, fine) => Array.isArray(x) && x.length <= most && x.every(fine)
 const JUDGED = ['best', 'fine', 'small', 'mistake', 'big'], DEEPEST = 40
@@ -394,20 +437,22 @@ const deeper = (x, left) => x !== null && typeof x === 'object' && (left === 0 |
 function fromJson(x) {
   const bad = (reason) => no(0, reason)
   if (deeper(x, DEEPEST)) bad('This hand is damaged: too many lists lie inside each other.')
+  if (isObject(x) && words(x.format, 80) && /^eightmax/i.test(x.format)) bad('The study library cannot read this kind of file ("' + x.format + '"). It comes from another part or another version of EightMax Workbench.')
   if (!isObject(x) || !listOf(x.players, 20, isObject) || !listOf(x.actions, Infinity, isObject) || !Array.isArray(x.board)) bad('This is not a hand of the study library.')
   if (x.actions.length > MOST.actions) bad(TOO_MANY)
   if (!x.actions.every((a) => ['fold', 'check', 'call', 'raise'].includes(a.type) && (a.type !== 'raise' || whole(a.amount, 1)))) bad('The actions of this hand cannot be read.')
   if (!x.actions.every((a) => whole(a.seat) && x.players.some((p) => p.seat === a.seat))) bad('This hand is damaged: an action has no player.')
   if (!x.players.every((p) => p.cards === null || p.cards === undefined || isCards(p.cards, 2)) || !isCards(x.board)) bad('The cards of this hand cannot be read.')
+  if (!listOf(x.posts ?? [], SEATS, isObject)) bad('The blinds of this hand cannot be read.')
   if (x.unfinished !== true && !listOf(x.winners, SEATS, (w) => isObject(w) && whole(w.amount))) bad('The result of this hand cannot be read.')
   const r = isObject(x.rules) ? x.rules : {}, keep = (from, names, fine) => Object.fromEntries(names.filter((k) => fine(from[k])).map((k) => [k, from[k]])), time = (y) => Number.isSafeInteger(y) && y > 0
-  const unit = isObject(x.unit) && whole(x.unit.factor, 1) && /^10{0,9}$/.test(String(x.unit.factor)) && words(x.unit.sign, 4) ? { factor: x.unit.factor, sign: x.unit.sign, grain: whole(x.unit.grain, 1) && x.unit.factor % x.unit.grain === 0 ? x.unit.grain : 1 } : null, prizes = listOf(r.prizes, 20, (y) => number(y, 0, 100)) && r.prizes.length ? r.prizes : null
-  const others = listOf(r.others, 10, (g) => isObject(g) && whole(g.players, 1) && number(g.stackBB, 0, 1e6)) && r.others.length ? r.others.map(({ players, stackBB }) => ({ players, stackBB })) : null, seen = isObject(x.seen) && Object.entries(x.seen).every(([s, list]) => /^[0-7]$/.test(s) && possible(list)), trust = seen && isObject(x.trust) && number(x.trust.z, 0, 5) && whole(x.trust.least, 1) && x.trust.least <= 1000 ? { z: x.trust.z, least: x.trust.least } : null
+  const unit = isObject(x.unit) && whole(x.unit.factor, 1) && /^10{0,9}$/.test(String(x.unit.factor)) && words(x.unit.sign, 4) ? { factor: x.unit.factor, sign: x.unit.sign, grain: whole(x.unit.grain, 1) && x.unit.factor % x.unit.grain === 0 ? x.unit.grain : 1 } : null, game = { kind: x.kind === 'tournament' ? 'tournament' : 'cash', bb: x.bb }, paid = ruled({ ...game, prizes: r.prizes, others: r.others }), taken = (r.rakePercent ?? null) !== null && ruled({ ...game, rakePercent: r.rakePercent, rakeCapBB: r.rakeCapBB ?? 0 })
+  const seen = isObject(x.seen) && Object.entries(x.seen).every(([s, list]) => /^[0-7]$/.test(s) && possible(list)), trust = seen && isObject(x.trust) && number(x.trust.z, 0, 5) && whole(x.trust.least, 1) && x.trust.least <= 1000 ? { z: x.trust.z, least: x.trust.least } : null
   const decision = (d) => isObject(d) && whole(d.seat) && ['cards', 'board', 'choices'].every((k) => Array.isArray(d[k])) && d.choices.every(isObject), judged = (d) => isObject(d) && whole(d.step) && d.step < x.actions.length && whole(d.seat) && (d.word === null || (JUDGED.includes(d.word) && [d.loss, d.lossBB].every((y) => y === undefined || number(y, 0, 1e9))))
   return {
-    sb: x.sb, bb: x.bb, ante: x.ante, anteType: x.anteType, straddle: x.straddle, dealer: x.dealer, you: whole(x.you) ? x.you : null, board: x.board, rake: x.rake, ...(x.unfinished === true ? { unfinished: true } : { winners: x.winners.length ? x.winners.map(({ seat, amount }) => ({ seat, amount })) : null }), ...(unit && { unit }),
+    sb: x.sb, bb: x.bb, ante: x.ante, anteType: x.anteType, straddle: x.straddle, ...(x.posts?.length && { posts: x.posts.map(({ seat, live, dead }) => ({ seat, live, dead })) }), dealer: x.dealer, you: whole(x.you) ? x.you : null, board: x.board, rake: x.rake, ...(x.unfinished === true ? { unfinished: true } : { winners: x.winners.length ? x.winners.map(({ seat, amount }) => ({ seat, amount })) : null }), ...(unit && { unit }),
     players: x.players.map((p) => ({ seat: p.seat, before: p.before, cards: p.cards ?? null, ...(words(p.name, 200) && nameIn(p.name)) })), actions: x.actions.map((a) => ({ seat: a.seat, type: a.type, amount: a.type === 'raise' ? a.amount : 0, ...('ms' in a && { ms: a.ms }) })),
-    origin: x.origin, hero: x.hero, kind: x.kind, rules: { rakePercent: null, rakeCapBB: null, ...keep(r, ['rakePercent'], (y) => number(y, 0, 100)), ...keep(r, ['rakeCapBB', 'straddle'], (y) => number(y, 0, 1e9)), prizes, others },
+    origin: x.origin, hero: x.hero, kind: x.kind, rules: { rakePercent: taken ? taken.rakePercent : null, rakeCapBB: taken ? taken.rakeCapBB : null, ...keep(r, ['straddle'], (y) => number(y, 0, 1e9)), prizes: paid?.prizes ?? null, others: paid?.others ?? null },
     ...keep(x, ['title', 'note'], (y) => words(y, 5000)), tags: Array.isArray(x.tags) ? x.tags.filter((y) => words(y, 200)).slice(0, 20) : [], star: x.star === true, ...keep(x, ['addedAt', 'playedAt', 'startedAt', 'endedAt'], time), ...keep(x, ['source', 'session', 'mode'], (y) => words(y, 60)), ...keep(x, ['table', 'hand'], (y) => y === null || whole(y)),
     ...(x.unsure === true && { unsure: true }), ...(words(x.ref, 40) && /^[A-Z]{0,4}\d[\d-]*$/i.test(x.ref) && { ref: x.ref }), ...(seen && { seen: x.seen }), ...(trust && { trust }), decisions: listOf(x.decisions, 500, decision) ? x.decisions : [], review: isObject(x.review) && listOf(x.review.decisions, 2000, judged) ? x.review : null,
   }
@@ -416,18 +461,26 @@ function fromJson(x) {
 // ---------------------------------------------------------------- writing
 
 const inBrackets = (cards) => '[' + cards.map(nameOfCard).join(' ') + ']'
+/** What is known about the game and stands in no usual text: the prizes and the players at other tables of a tournament, the rake of a cash game. Other programs pass over these lines, this one reads them again. Long lists get several lines, because a long line is cut when it is read. */
+function rulesIn(h) {
+  const { prizes, others, rakePercent = null, rakeCapBB } = h.rules || {}, out = []
+  if (h.kind !== 'tournament') return rakePercent === null ? out : ['Game: rake ' + rakePercent + '%' + (!rakePercent ? '' : rakeCapBB ? ', at most ' + rakeCapBB + ' BB' : ', no limit')]
+  const list = prizes || (['simulator', 'you'].includes(h.origin) ? [100] : []); for (let i = 0; i < list.length; i += 50) out.push('Game: prizes ' + list.slice(i, i + 50).map((x) => x + '%').join(', '))      // the simulator plays without prizes for the first place
+  if (prizes && others) out.push('Game: other tables ' + others.map((g) => g.players + ' x ' + g.stackBB + ' BB').join(', ')); return out
+}
 /**
  * One hand in the line-by-line form. number: what stands behind "Hand #". names: with the names of the players, when they are known; else everybody is
  * "Player 1" to "Player 8". The player a hand is about is the one in the line "Dealt to"; cards of others stand where they folded or showed them.
  */
 function writeText(h, number, { names = false } = {}) {
   const out = [], say = (...parts) => out.push(parts.join('')), x = (n) => shown(n, h.unit), used = new Set()
-  const all = h.players.map((p) => { const name = names && p.name && !used.has(p.name) ? p.name : 'Player ' + (p.seat + 1); used.add(name); return { ...p, name, paid: p.ante + p.blind, bet: p.blind, fold: null } }), at = new Map(all.map((p) => [p.seat, p])), hero = at.get(h.hero ?? -1)
+  const all = h.players.map((p) => { const name = names && p.name && !used.has(p.name) ? p.name : 'Player ' + (p.seat + 1); used.add(name); return { ...p, name, paid: p.ante + p.blind, bet: p.blind, fold: null, late: h.posts?.find((y) => y.seat === p.seat) } }), at = new Map(all.map((p) => [p.seat, p])), hero = at.get(h.hero ?? -1)
   const after = [...all.filter((p) => p.seat > h.dealer), ...all.filter((p) => p.seat <= h.dealer)], cards = (p) => (p.cards ? ' ' + inBrackets(p.cards) : ''), end = (p) => (p.paid === p.before ? ' and is all-in' : '')
   say('Hand #', number, ': ', h.kind === 'tournament' ? 'Tournament, ' : '', "Hold'em No Limit (", x(h.sb), '/', x(h.bb), h.ante ? ' ante ' + x(h.ante) : '', ') - ', new Date(h.playedAt).toISOString().slice(0, 19).replaceAll('-', '/').replace('T', ' '), ' UTC')
   say("Table 'Study library' ", SEATS, '-max Seat #', h.dealer + 1, ' is the button'); for (const p of all) say('Seat ', p.seat + 1, ': ', p.name, ' (', x(p.before), ' in chips)')
-  for (const p of after) if (p.ante) say(p.name, ': posts the ante ', x(p.ante), p.ante === p.before ? ' and is all-in' : '')
-  for (const [name, p] of [['small blind', all.find((p) => p.position.endsWith('SB'))], ['big blind', all.find((p) => p.position === 'BB')], ['straddle', h.straddle && all.find((p) => p.blind && !p.position.endsWith('B'))]]) if (p?.blind) say(p.name, ': posts ', name, ' ', x(p.blind), end(p))
+  for (const p of after) { const ante = p.ante - (p.late?.dead || 0); if (ante) say(p.name, ': posts the ante ', x(ante), ante === p.before ? ' and is all-in' : '') }
+  for (const [name, p] of [['small blind', all.find((p) => p.position.endsWith('SB'))], ['big blind', all.find((p) => p.position === 'BB')], ['straddle', h.straddle && all.find((p) => p.blind === h.straddle)]]) if (p?.blind) say(p.name, ': posts ', name, ' ', x(p.blind), end(p))
+  for (const p of after) if (p.late) say(p.name, ': posts ', p.late.dead ? (p.late.live ? 'small & big blinds ' : 'small blind ') : 'big blind ', x(p.late.live + p.late.dead), end(p))
   say('*** HOLE CARDS ***'); if (hero) say('Dealt to ', hero.name, cards(hero))
 
   let street = 0, top = Math.max(h.bb, h.straddle)
@@ -439,7 +492,7 @@ function writeText(h, number, { names = false } = {}) {
   open(CARDS.indexOf(h.board.length)); const live = after.filter((p) => p.fold === null), others = live.filter((p) => p !== hero)
   if (h.unfinished) {
     for (const p of others) if (p.cards) say(p.name, ': shows', cards(p)); else if (!p.paid && !h.actions.some((a) => a.seat === p.seat)) say(p.name, ': has not acted yet')
-    say('*** NOT FINISHED ***'); return out.join('\r\n') + '\r\n'
+    say('*** NOT FINISHED ***'); rulesIn(h).forEach((x) => say(x)); return out.join('\r\n') + '\r\n'
   }
   const won = new Map(h.winners.map((w) => [w.seat, w.amount])), made = (p) => madeOf(strength(p.cards, h.board))
   for (const p of all) { const back = p.stack - p.before + p.paid - (won.get(p.seat) || 0); if (back) say('Uncalled bet (', x(back), ') returned to ', p.name) }
@@ -452,7 +505,7 @@ function writeText(h, number, { names = false } = {}) {
     say('Seat ', p.seat + 1, ': ', p.name, p.seat === h.dealer ? ' (button)' : p.position === 'SB' ? ' (small blind)' : p.position === 'BB' ? ' (big blind)' : '', ' ',
       p.fold !== null ? 'folded ' + ['before the Flop', 'on the Flop', 'on the Turn', 'on the River'][p.fold] : h.showdown && p.cards ? 'showed' + cards(p) + (got ? ' and won' + got : ' and lost') + ' with ' + made(p) : got ? 'collected' + got : 'mucked')
   }
-  return out.join('\r\n') + '\r\n'
+  rulesIn(h).forEach((x) => say(x)); return out.join('\r\n') + '\r\n'
 }
 
 const COLUMNS = ['Time (UTC)', 'Id', 'Title', 'From', 'Game', 'Position', 'Own cards', 'Shared cards', 'Players', 'Pot (BB)', 'Result (BB)', 'Largest mistake (BB)', 'How it ended', 'Star', 'Tags', 'Note']

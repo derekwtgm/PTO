@@ -115,7 +115,7 @@ function dealt(q, { most = 40, build = 'told', trick = (x) => x, ...more } = {})
 /** What a move is worth to this stand-in, in chips: chance, but always the same for the same place, cards and move. */
 function worth(c, p) { if (c.type === 'fold') return 0; const l = new Luck([...JSON.stringify([p.pot, p.history.length, p.cards, p.board, c.type, c.amount])].reduce((a, x) => (a * 31 + x.charCodeAt(0)) % 2147483647, 7)); l.next(); return Math.round((l.next() - 0.5) * 6 * Math.max(100, p.pot / 4)) }
 /** A solver for whole trainings. deal, value: other ways to make situations and values. real: a solver that makes the situations instead. */
-const player = ({ deal = {}, value = worth, real = null, slots, ...more } = {}) => new Told(async (q) => q.args[0] === '--spot541' ? real ? { ...await real.ask({ ...q, deadline: Infinity }), build: 'told' } : dealt(q, deal) : invented(q, { value, ...more }), { slots })
+const player = ({ deal = {}, value = worth, real = null, slots, ...more } = {}) => new Told(async (q) => { await new Promise(setImmediate); return q.args[0] === '--spot541' ? real ? { ...await real.ask({ ...q, deadline: Infinity }), build: 'told' } : dealt(q, deal) : invented(q, { value, ...more }) }, { slots })      // like another program, it leaves the app time for its clocks
 
 // ------------------------------------------------------------------ the training with everything around it
 

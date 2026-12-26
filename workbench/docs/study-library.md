@@ -11,7 +11,7 @@ Cards are numbers from 0 to 51 (rank x 4 + suit, ranks `2` to `A`, suits `c d h 
 | `hands.js` | the hands: taking in, changing, finding, showing, texts and files in and out |
 | `walk.js` | plays a hand again through `app/engine/hand-ledger.js`: what it needs, every step, the pictures of the replay, the sentence about the result |
 | `marks.js` | what a hand can be found by, see 3 |
-| `text.js` | hands as text, as the app's own file, and as a table, see 4 and 5 |
+| `text.js` | hands as text, as the app's own files (also older ones), and as a table, see 4 and 5 |
 | `ranges.js` | ranges as text and as numbers, see 6; also the numbers and names of cards and hands |
 
 ## 1. The files
@@ -44,11 +44,12 @@ The record of the history (`SPEC.md` 4.4) and what is known besides. Everything 
 |---|---|
 | `id`, `key` | `key` is a check sum (SHA-256) of what was played: blinds, seats, chips, cards, actions, and `ref`. The size of a chip and the order of the two own cards do not matter. `id` is its first 8 digits, so the same hand has the same id on every PC, and cannot be added twice |
 | `origin` | `simulator`, `you` (a hand of the user), `import`, `training`, `platform` |
-| `kind`, `rules` | `cash` or `tournament`; `{ rakePercent, rakeCapBB, prizes, others, straddle }`. The rake is `null` when nobody knows how it was found (cash games from texts) |
+| `kind`, `rules` | `cash` or `tournament`; `{ rakePercent, rakeCapBB, prizes, others, straddle }`. The rake is `null` when nobody knows how it was found (cash games from texts), `prizes` when they are not known or there are none. For a hand from a text or a file both can be filled in later, see below |
 | `title`, `note`, `tags`, `star` | the words of the user: 120 and 5,000 letters, 20 tags with 40 letters each, no comma in a tag |
 | `playedAt`, `addedAt` | when it was played (whole seconds, because a text knows no more), when it came into the library |
 | `hero` | the seat this hand is about, or `null` |
 | `sb bb ante anteType straddle dealer you board pot rake winners showdown` | as in the history |
+| `posts` | only when somebody has paid a blind out of turn: `[{ seat, live, dead }]`. `live` counts as a bet, `dead` only lies in the pot. The first is also in `blind` of this player, the second in `ante` |
 | `players` | `{ seat, position, name?, cards, before, ante, blind, stack }`; `cards` is `null` when nobody has seen them; `name` only in hands from a text |
 | `actions` | `{ street, seat, position, type, amount, paid, allIn, ms? }`; `amount` of a raise is the new bet of this street |
 | `text` | what happened at the end, in one sentence |
@@ -62,6 +63,11 @@ The record of the history (`SPEC.md` 4.4) and what is known besides. Everything 
 | `source session table hand startedAt endedAt mode seen` | where a hand of the simulator comes from |
 
 **Only what can have happened gets in.** `complete()` in `walk.js` plays every hand through the rules of the app, whatever it comes from, works out positions, bets, pots and stacks itself, and compares. Chips that cannot be divided may be off by one smallest unit for each seat.
+
+**A blind out of turn** is paid in cash games by somebody who is new at the table or has missed one: a big blind that counts, a small one that does not, or both; less only by somebody who has no more. The rules in `hand-ledger.js` do not know that. `walk.js` adds these chips when the others have paid their blinds (`Posted`), and keeps the dead ones apart from the bets when it makes the side pots: they belong to the main pot. A question to the solver has no place for them, and without them the pot and what this player can hold would be wrong. So `spot.fromHand()` refuses such a hand (`missed-blind`), and the review, the explorer and the scenarios say why. It can be replayed, searched and exported like every other one.
+
+**What a text does not say can be filled in later.** `POST /api/library/hand/change` takes `{ id, title?, note?, tags?, star?, hero?, rules? }`; `rules` has one or more of `prizes`, `others`, `rakePercent`, `rakeCapBB`, as values or as somebody writes them (`"50, 30, 20"`, `"12 x 25, 3 x 8.5"`, `"4,5 %"`). Empty means: not known. They are checked like those of every situation (`money()` in `spot.js`). The app knows them for its own hands, so there they are refused (`known`). Every other name is refused with this name. With other rules
+the review of the hand goes, because it has not counted them (`dropped: true` in the answer); a review that is running at that moment is not stored; a kept calculation stays, and says when it is opened that it has counted others (`changed` in `GET /api/library/calculation`).
 
 `steps(hand)`: one entry for each action, `{ step, seat, position, street, pot, toCall, currentBet, bet, stack, players, legal: { canCheck, callAmount, canRaise, minRaiseTo, maxRaiseTo }, type, amount, paid, allIn }`, everything as it was before the action. `step` is the number of the action, and of the picture before it in `frames(hand)`.
 `frames(hand)`: the pictures of `app/service/replay.js`; unknown cards are `null`; a hand without an end has no picture of the result, and its last one says who has to act.
@@ -94,7 +100,7 @@ In the filter `mark=` any of the chosen marks of one group is enough when a hand
 
 `POST /api/library/import { text }` takes a text of up to 4 MB with any number of hands, and gives back `{ added, same, skipped: [{ line, reason }], ids, notes?, over? }`; `ids` are those of the added hands, `over: true` says that the rest was not read and that more of the same file is of no use (the library is full, the file is from a newer version, or it is one of the history). At most 5,000 reasons are given.
 **What cannot be used costs only the hand it is in**, also a fault of the program that nobody has expected: this hand gets the reason "This hand cannot be read. The details are in the log.", the log gets the line and the error, and the hands behind it are read.
-`notes` are there only when the user must know something about hands that were read: `[{ about, text, hands, line }]`, one entry for each kind, with the number of hands it is about and the line of the first one. The kinds in `about`: `raises` that can be meant in more than one way (this sentence is also in `notes` of `GET /api/library/hand`), a time `zone` that is not known, `order` for a date that can be two days.
+`notes` are there only when the user must know something about hands that were read: `[{ about, text, hands, line }]`, one entry for each kind, with the number of hands it is about and the line of the first one. The kinds in `about`: `raises` that can be meant in more than one way (this sentence is also in `notes` of `GET /api/library/hand`), a time `zone` that is not known, `order` for a date that can be two days, `late` for a blind that was paid out of turn (with the names of the positions and the sums also in `notes` of `GET /api/library/hand`).
 The form is recognised by its lines, never by who has written it. What the app writes itself:
 
 ```
@@ -124,6 +130,7 @@ Board [7c 8h Ks]
 
 Reading that gives the same hand with the same id. The number behind `Hand #` is `ref`, or the id as a decimal number. Without a name a player is `Player 1` to `Player 8`; the names of a text are written only with `names=1`. Cards of others stand where they folded (`folds [Qc Qs]`) or showed them.
 An unfinished hand ends with `*** NOT FINISHED ***`; before that, whoever had no turn yet has a line `… has not acted yet`.
+What no usual text says stands behind the last line, only when it is known: `Game: prizes 50%, 30%, 20%` and `Game: other tables 12 x 25 BB, 3 x 8.5 BB` of a tournament, `Game: rake 5%, at most 3 BB` (or `, no limit`) of a cash game. The reader takes such lines only there, and only when the numbers are possible.
 
 What the reader understands besides:
 
@@ -132,9 +139,10 @@ What the reader understands besides:
 - **Raises**: `raises 200 to 300`, `raises to 300`, and a single number, which some programs use for what is added, for the new bet, or for what is on top. The reading that can have happened counts; when several can, that of the other hands in the same text. When these do not show it either, or do not agree, the likeliest one is taken, and the hand is marked with `unsure`.
 - **Time**: six usual forms, with the letters of the usual zones (`ZONES`), with `UTC+2`, or as in `2024-01-15T20:15:30+02:00`. When the zone is not known and the same moment stands in brackets behind it in a known one, that one counts; else it is the clock of this PC, and that is told. `03/04/2023` is read like the other dates of the text; when they do not show which number is the day, it is the first one, and that is told.
 - **Who the hand is about**: `[ME]`, or the only player whose cards are open, or somebody called `Hero`.
+- **Blinds out of turn**, only in cash games: `posts big blind` by somebody who is not in the blinds, `posts small & big blinds`, `dead`, `missed`, `out of position`, or only `posts $1`. What was paid says what it is: the big blind counts, the small one is dead, the sum of both is both. The two real blinds are those of the first players after the button, in whatever order the lines stand.
 - Marks at the start of a file, line ends of Windows, letters of two bytes, signs of the suits, chat, players who come and go, a summary that tells the cards, several hands in one text, tables with 9 and 10 seats when no more than 8 play.
 
-Refused, with the line and the reason: 9 or more players, missed blinds, shared cards dealt twice, a small blind that is missing, the same card twice, somebody who acts out of turn or folds although checking is free, sums that do not add up or cannot be read, and everything else the rules do not allow. To see why a text is refused, begin with the line that is named.
+Refused, with the line and the reason: 9 or more players, shared cards dealt twice, a hand in which nobody pays the small blind (in cash games that happens when this player has just left), a second straddle or one of another player than the first after the big blind, a blind out of turn in a tournament or of another size, the same card twice, somebody who acts out of turn or folds although checking is free, sums that do not add up or cannot be read, and everything else the rules do not allow. To see why a text is refused, begin with the line that is named.
 
 `text.js` has three steps: `split()` finds the hands, `gather()` sorts the lines of one hand without judging, `readLines()` plays them. A new wording usually needs a word in `ACTION` and in `act()`, and a seventh form in `tests/library/forms.js`.
 
@@ -154,6 +162,10 @@ Refused, with the line and the reason: 9 or more players, missed blinds, shared 
   ```
 
   Read again are whole files, parts of them cut at any line end, single hands, and lists of hands. Everything is checked; what only stands beside the hand (a review, tags, times) is left out when it is wrong. A hand of the simulator takes 6 to 16 kB, because what the solver had said is in it, so 20,000 of them make a file of 160 to 320 MB, far more than the 4 MB of one import. So the page reads every file piece by piece (`partsOf()` in `app/ui/library.js`): 1 MB at a time, cut where a hand begins, and each part of up to 2 MB is sent and forgotten before the next one is made. One hand can have 4 MB; a file with a larger piece without the beginning of a hand is read up to there, and the line is told. After five parts without any hand the page stops and says so. It refuses only files above 2 GB. The letters can be UTF-8, UTF-16, or those of older Windows versions; `lettersOf()` looks at the whole file once before.
+- **Other files of the app** that are read, each hand as it would be if it had been kept in the library at once:
+  - what the page History saves (`eightmax-workbench-session`). Settings and decisions stand beside the hands there, so kind, prizes, rake, player and time are known, and a hand has the same id as with the button "Keep in the library". Such a file is one line, so it can have 4 MB, some 400 hands; keep single hands of a longer one with the button. The download of a bot platform is refused: it does not say what is needed to play its hands again.
+  - the recorded hands of 6.4 to 6.6, one in each line of a `.jsonl` file (`eightmax-workbench-recorded-hand`, version 1; `recorded()`). Their winnings contain the chips that nobody had called; these are taken off. Prizes and players at other tables come from `tournamentContext`, the hero is the player whose decision the hand was made for.
+  - Every other form of the app (decision points and solver analyses of 6.4 and 6.5, replays and sessions of the first versions) holds no such hands. It is refused with its name.
 - **CSV** has the columns of the list for a spreadsheet, without names. On a PC that writes `0,5` it uses semicolons and decimal commas. A cell that begins like a formula gets an apostrophe.
 
 ## 6. Ranges
@@ -172,6 +184,8 @@ A refusal has a code for the page and one sentence for the user.
 | `library-full` `library-not-saved` `library-newer` `library-closed` `library-read` `library-ending` | see 1; `library-closed`: the file could not be opened, `library-read`: an entry could not be read, `library-ending`: the program ends |
 | `no-hand` `no-hands` `no-seat` `no-chips` | 404, 404, 400, 409: a hand of a version before 6.13 has no chips of the players and cannot be kept |
 | `too-large` `no-text` `too-long` `too-many-tags` `bad-request` | a text over 4 MB (413), an empty one, and wrong fields |
+| `known` `bad-rake` `bad-situation` | prizes or a rake that are to be filled in: the app knows them for this hand (409), a rake in a tournament or a limit without a rake, numbers that are not possible |
+| `missed-blind` | a decision of a hand in which somebody has paid a blind out of turn cannot be calculated |
 | `impossible` | inside only: `complete()` says what cannot have happened, with `step` |
 | `bad-range` `no-name` `ready-name` `ready` | ranges; the examples of the app cannot be replaced or deleted (409) |
 | `stopping` `too-many` `job-failed` | long calculations: the program ends, 20 wait already, a fault |

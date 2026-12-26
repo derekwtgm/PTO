@@ -3,7 +3,7 @@
 // again through the rules of the app before it is taken (walk.js), so what stands in the library can have happened.
 const { createHash } = require('node:crypto')
 const { refusal } = require('../http.js'), { PRIZES } = require('../config.js')
-const { complete, frames, steps, whole, SEATS } = require('./walk.js'), { MARKS, marksOf, wonOf } = require('./marks.js'), T = require('./text.js')
+const { complete, frames, steps, whole, SEATS } = require('./walk.js'), { MARKS, marksOf, wonOf } = require('./marks.js'), T = require('./text.js'), { money, LATE } = require('./spot.js'), { inBlinds } = require('../decision.js')
 
 const MOST = 20000, FORM = 1              // FORM: raise it when shortOf() or the marks change, then the marks of all hands are found again
 const ORIGINS = ['simulator', 'you', 'import', 'training', 'platform'], WORDS = ['clean', 'small', 'mistake', 'big']
@@ -27,9 +27,11 @@ const gcd = (a, b) => { while (b) [a, b] = [b, a % b]; return a }
  */
 function keyOf(h, ref = null) {
   const unit = [h.sb, h.bb, h.ante, h.straddle, ...h.players.map((p) => p.before), ...h.actions.map((a) => a.amount)].reduce(gcd, 0) || 1, sorted = (cards) => cards && [...cards].sort((a, b) => a - b)
-  const all = [h.sb / unit, h.bb / unit, h.ante / unit, h.anteType, h.straddle / unit, h.dealer, h.players.map((p) => [p.seat, p.before / unit, sorted(p.cards)]), sorted(h.board.slice(0, 3)), h.board.slice(3), h.actions.map((a) => [a.seat, a.type, a.amount / unit]), ref, h.unfinished === true]
+  const all = [h.sb / unit, h.bb / unit, h.ante / unit, h.anteType, h.straddle / unit, h.dealer, h.players.map((p) => [p.seat, p.before / unit, sorted(p.cards)]), sorted(h.board.slice(0, 3)), h.board.slice(3), h.actions.map((a) => [a.seat, a.type, a.amount / unit]), ref, h.unfinished === true, ...(h.posts ? [h.posts.map((p) => [p.seat, p.live / unit, p.dead / unit])] : [])]
   return createHash('sha256').update(JSON.stringify(all)).digest('hex')
 }
+/** Blinds that were paid out of turn, in words for the line above the replay. */
+const extra = (h) => LATE + ' ' + h.posts.map(({ seat, live, dead }) => h.players.find((p) => p.seat === seat).position + ' paid ' + inBlinds(live + dead, h.bb) + (dead ? (live ? ', of which ' + inBlinds(dead, h.bb) + ' only lies in the pot' : ', which only lies in the pot') : '') + '.').join(' ')
 /** The ids a hand with this key can have: the first one, unless another hand has it already. */
 const idsOf = (key) => [0, 8, 16, 24].map((i) => key.slice(i, i + 8))
 /** The number that stands in the text of a hand, for a hand that has none of its own; and is a number the one of this very hand? */
@@ -73,6 +75,23 @@ function fieldsOf(x, h) {
   return out
 }
 
+const CHANGES = ['title', 'note', 'tags', 'star', 'hero', 'rules'], COUNTED = ['prizes', 'others', 'rakePercent', 'rakeCapBB'], FIXED = { simulator: 'the simulator has played it', you: 'the simulator has played it', training: 'they belong to its scenario' }
+/** What cannot be changed is refused by its name: else "ok" would look as if it had been done. */
+const only = (x, names) => { const odd = Object.keys(x).find((k) => !names.includes(k)); if (odd !== undefined) no('bad-request', 'A hand has no "' + odd.slice(0, 40) + '" that can be changed. Reload the page and try again.') }
+/** A number, or what a user has written for one: "2,5" or "5 %". An empty field stands for: not known. */
+const typed = (x) => x === undefined || x === null || (typeof x === 'string' && !x.trim()) ? null : typeof x !== 'string' ? x : /^\s*\d*[.,]?\d+\s*%?\s*$/.test(x) ? parseFloat(x.replace(',', '.')) : NaN
+/**
+ * The rules of a hand after the user has filled in what its text did not say: the prizes and the players at other tables of a tournament, the rake of a cash game. x: some of COUNTED, as values or as the
+ * user wrote them. They are checked like those of every situation (spot.js); what is left empty is not known.
+ */
+function filledIn(x, h) {
+  if (!isObject(x)) badRequest(); only(x, COUNTED); if (Object.hasOwn(FIXED, h.origin)) no('known', 'The prizes and the rake of this hand cannot be changed, because ' + FIXED[h.origin] + '.', 409)
+  const { prizes, others, ...taken } = { ...h.rules, ...x }, percent = typed(taken.rakePercent), cap = typed(taken.rakeCapBB)
+  if (h.kind === 'tournament' && (percent || cap)) no('bad-rake', 'A tournament takes no rake from the pots. Take the rake out.'); if (percent === null && cap) no('bad-rake', 'The limit of the rake says nothing without the rake. Fill in the rake in percent too.')
+  const known = percent !== null, now = money({ kind: h.kind, bb: h.bb, prizes, others, ...(known && { rakePercent: percent, rakeCapBB: cap ?? 0 }) })
+  return { ...h.rules, prizes: now.prizes, others: now.others, ...(h.kind === 'cash' && { rakePercent: known ? now.rakePercent : null, rakeCapBB: known ? now.rakeCapBB : null }) }
+}
+
 /** The rules of the game that a hand cannot tell itself, from the settings of a session. straddle: what is posted by a player who has the chips for it. */
 function rulesOf(c, h) {
   const cash = c?.mode === 'cash', list = c?.mode === 'tournament' ? (c.payouts === 'own' ? c.prizes : PRIZES[c.payouts]) : null, stage = c?.mode === 'practice' && c.stage ? c.stage : null
@@ -111,11 +130,12 @@ function create(ctx) {
   }
   const put = (hand) => take(hand).id
 
-  /** Replaces fields: what the user can change, and "review". Returns the new hand, or null when there is none with this id. */
+  /** Replaces fields: what the user can change, and "review". Returns the new hand, or null when there is none with this id. With other prizes or another rake the review is gone, because it did not count them. */
   function change(id, fields) {
     const h = get(id); if (!h) return null
-    const next = { ...h, ...fieldsOf(fields, h), ...(fields.review !== undefined && { review: isObject(fields.review) ? fields.review : null }) }
-    const out = store.change(id, fields.hero !== undefined || fields.review !== undefined ? marked(next) : next); moved(); return out
+    const rules = fields.rules === undefined ? h.rules : filledIn(fields.rules, h), other = JSON.stringify(rules) !== JSON.stringify(h.rules)
+    const next = { ...h, ...fieldsOf(fields, h), ...(other && { rules, review: null }), ...(fields.review !== undefined && { review: isObject(fields.review) ? fields.review : null }) }
+    const out = store.change(id, other || fields.hero !== undefined || fields.review !== undefined ? marked(next) : next); moved(); return out
   }
   function remove(ids) { const n = store.remove(ids); if (n) moved(); return n }
 
@@ -208,13 +228,13 @@ function create(ctx) {
   const count = (x, least, most, other) => { const n = Number(x); return x !== null && x !== '' && Number.isInteger(n) ? Math.min(most, Math.max(least, n)) : other }
   const routes = {
     'GET /api/library/hands': (q) => { const list = find(q), offset = count(q.get('offset'), 0, 1e9, 0); return { total: list.length, hands: list.slice(offset, offset + count(q.get('limit'), 1, MOST_LISTED, LIMIT)).map(lineOf) } },
-    'GET /api/library/hand': (q) => { const h = need(q.get('id')), { key, decisions, review, ...hand } = h; return { hand, frames: frames(h), decisions: steps(h), review, ...(h.unsure && { notes: [T.RAISES] }) } },
+    'GET /api/library/hand': (q) => { const h = need(q.get('id')), { key, decisions, review, ...hand } = h; return { hand, frames: frames(h), decisions: steps(h), review, ...((h.unsure || h.posts) && { notes: [...(h.unsure ? [T.RAISES] : []), ...(h.posts ? [extra(h)] : [])] }) } },
     'POST /api/library/hand/keep': async ({ session = 'current', table = null, hand }) => {
       if (typeof session !== 'string' || !whole(hand, 1) || (table !== null && !whole(table, 1))) badRequest()
       const found = await ctx.history.record({ session, table, hand }); if (!found) no('no-hand', 'This hand is not in the history any more. Choose another one.', 404)
       const { id, fresh } = take(fromHistory(found)); return { id, same: !fresh }
     },
-    'POST /api/library/hand/change': ({ id, title, note, tags, star, hero }) => { need(id); return { hand: summary(change(id, { title, note, tags, star, hero })) } },
+    'POST /api/library/hand/change': ({ id, ...fields }) => { const had = need(id).review; only(fields, CHANGES); const h = change(id, fields); return { hand: summary(h), ...(fields.rules !== undefined && { rules: h.rules }), ...(had && !h.review && { dropped: true }) } },
     'POST /api/library/import': ({ text }) => read(text),
     'GET /api/library/export': write,
     'POST /api/library/hand/delete': ({ ids }) => { if (!Array.isArray(ids) || !ids.every((id) => typeof id === 'string')) badRequest(); return { deleted: remove(ids) } },
@@ -227,4 +247,4 @@ function create(ctx) {
   }
 }
 
-module.exports = { create, keyOf, idsOf, numberOf, refOf, worstOf, rulesOf, fromHistory, MOST, LONG, ORIGINS, SEATS }
+module.exports = { create, keyOf, idsOf, numberOf, refOf, worstOf, rulesOf, filledIn, fromHistory, MOST, LONG, ORIGINS, SEATS }

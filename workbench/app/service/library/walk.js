@@ -31,14 +31,35 @@ function positionsOf(seats, dealer) {
   return new Map(LABELS[n].map((name, i) => [list[(first + i) % n], name]))
 }
 
-/** The table before the first action. h: { sb, bb, ante, anteType, straddle, dealer, players: [{ seat, before }] } */
+/**
+ * The rules know two blinds and the straddle. In a cash game somebody can pay one out of turn before the cards: who is new at the table, or has missed one (h.posts: [{ seat, live, dead }]; live counts as
+ * a bet, dead only lies in the pot). These chips go in when the others have paid, and pots() keeps the dead ones apart from the bets, as it does with the ante that the big blind pays for all.
+ */
+class Posted extends HandLedger {
+  post(posts) {
+    this.dead = Array(SEATS).fill(0)
+    for (const { seat, live, dead } of posts) { this._pay(seat, live, true); this.p[seat].antePaid += this.dead[seat] = this._pay(seat, dead, false) }
+    this._settleTurnOrder(this.straddleSeat >= 0 ? this.straddleSeat : this.bbSeat)
+  }
+  pots(o) {
+    const lay = (by) => this.p.forEach((p, i) => { p.total += by * this.dead[i] })
+    lay(-1); try { const x = super.pots(o); x.pots[0].amount += sum(this.dead); return x } finally { lay(1) }
+  }
+}
+/** Can these blinds be paid out of turn? A big blind that counts, a small one that does not, or both; less only when nothing is left. The players in the blinds and the straddle pay what is theirs. */
+const postable = (posts, h, L) => new Set(posts.map((x) => x.seat)).size === posts.length && posts.every(({ seat, live, dead }) => {
+  const p = L.p[seat], part = (x, due, left) => whole(x) && x <= left && (!x || x === due || (x < due && x === left)); return p?.inHand === true && ![L.sbSeat, L.bbSeat, L.straddleSeat].includes(seat) && live + dead > 0 && part(live, h.bb, p.stack) && part(dead, h.sb, p.stack - live)
+})
+
+/** The table before the first action. h: { sb, bb, ante, anteType, straddle, posts?, dealer, players: [{ seat, before }] } */
 function begin(h) {
   const stacks = Array(SEATS).fill(0); for (const p of h.players) stacks[p.seat] = p.before
   let ledger
   try {
-    ledger = new HandLedger({ seats: SEATS, button: h.dealer, stacks, sb: h.sb, bb: h.bb, ante: h.anteType === 'none' ? 0 : h.ante, ...(h.anteType === 'big' ? { anteType: 'big-blind' } : {}), ...(h.straddle ? { straddle: { amount: h.straddle } } : {}) })
+    ledger = new (h.posts?.length ? Posted : HandLedger)({ seats: SEATS, button: h.dealer, stacks, sb: h.sb, bb: h.bb, ante: h.anteType === 'none' ? 0 : h.ante, ...(h.anteType === 'big' ? { anteType: 'big-blind' } : {}), ...(h.straddle ? { straddle: { amount: h.straddle } } : {}) })
   } catch { ledger = null }
   if (!ledger || (h.straddle && !ledger.p.some((p) => p.bet === h.straddle))) no(h.straddle ? 'This straddle is not possible: only the first player after the big blind can post one, at least twice the big blind, with four or more players.' : 'A hand cannot begin with these blinds and stacks.')
+  if (h.posts?.length) { if (!postable(h.posts, h, ledger)) no('Somebody pays a missed blind here that cannot be right.'); ledger.post(h.posts) }
   return ledger
 }
 
@@ -115,7 +136,7 @@ const isCards = (list, n) => Array.isArray(list) && (n === undefined || list.len
 const timeOf = (ms) => ms === null ? { ms } : Number.isFinite(ms) && ms >= 0 && ms < 1e9 ? { ms: Math.round(ms) } : {}
 
 /**
- * The whole record of a hand from the parts that cannot be worked out: { sb, bb, ante, anteType, straddle, dealer, you, players: [{ seat, before, cards, name? }],
+ * The whole record of a hand from the parts that cannot be worked out: { sb, bb, ante, anteType, straddle, posts?, dealer, you, players: [{ seat, before, cards, name? }],
  * board, actions: [{ seat, type, amount, ms? }], rake?, winners?, unfinished?, unit? }. Returns { hand, steps }. hand has the fields of a hand of the
  * history (SPEC.md 4.4) that say what happened. Throws Impossible.
  */
@@ -131,7 +152,7 @@ function complete(raw) {
   const first = begin(h), forced = first.p.map((p) => ({ ante: p.antePaid, blind: p.bet })), { ledger: L, steps, names } = walk(h)
   const { winners, back } = h.unfinished ? { winners: [], back: Array(SEATS).fill(0) } : settle(h, L), showdown = !h.unfinished && L.live.length > 1, won = Array(SEATS).fill(0)
   for (const w of winners) won[w.seat] = w.amount
-  const hand = { sb: h.sb, bb: h.bb, ante: h.anteType === 'none' ? 0 : h.ante, anteType: h.ante ? h.anteType : 'none', straddle: h.straddle, dealer: h.dealer, you: h.you, board: h.board.slice(), pot: L.pot, rake: h.rake,
+  const hand = { sb: h.sb, bb: h.bb, ante: h.anteType === 'none' ? 0 : h.ante, anteType: h.ante ? h.anteType : 'none', straddle: h.straddle, ...(h.posts?.length && { posts: h.posts.map(({ seat, live, dead }) => ({ seat, live, dead })).sort((a, b) => a.seat - b.seat) }), dealer: h.dealer, you: h.you, board: h.board.slice(), pot: L.pot, rake: h.rake,
     players: h.players.slice().sort((a, b) => a.seat - b.seat).map((p) => ({ seat: p.seat, position: names.get(p.seat), ...(p.name && { name: p.name }), cards: p.cards && p.cards.slice(), before: p.before, ...forced[p.seat], stack: L.p[p.seat].stack + back[p.seat] + won[p.seat] })),
     actions: steps.map((s, i) => ({ street: s.street, seat: s.seat, position: s.position, type: s.type, amount: s.amount, paid: s.paid, allIn: s.allIn, ...timeOf(h.actions[i].ms) })),
     winners: winners.map((w) => { const cards = showdown && h.players.find((p) => p.seat === w.seat).cards; return { seat: w.seat, position: names.get(w.seat), amount: w.amount, ...(cards && { hand: madeOf(strength(cards, h.board)) }) } }), showdown }

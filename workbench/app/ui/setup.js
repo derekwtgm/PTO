@@ -30,6 +30,25 @@ export function stageIn(config) {
   if (!c.stage) return 'none'
   return same('final') ? JSON.stringify(c.stacks) === JSON.stringify(SHORT.slice(0, c.seats)) ? 'short' : 'final' : Object.keys(LEFT).find(same) || 'own'
 }
+
+// The study library plays for prizes too: in a chart, in a scenario, and in a hand that came from a text.
+/** What a chart can be played for: a stage of a larger tournament as above, the usual prizes of one table, or own numbers. "" stands for chips only. */
+export const GOALS = [['', 'None, only chips count'], { group: 'A larger tournament', items: [['near', 'Near the prizes'], ['bubble', 'One before the prizes (bubble)'], ['final', 'Final table'], ['satellite', 'Satellite, all prizes the same']] },
+  { group: 'A tournament of one table', items: Object.entries(TOP).map(([k, n]) => [k, 'Prizes for the top ' + n]) }, ['own', 'Own numbers']]
+/** Prizes and players at other tables as a user writes them; the app reads them the same way (service/library/spot.js). */
+export const prizeText = (list) => arr(list).join(', '), groupText = (list) => arr(list).map((g) => g.players + ' x ' + g.stackBB).join(', ')
+/** The numbers behind such a goal, as these texts. */
+export const goalText = (goal, seats, stackBB) => { const x = PRIZES[goal] ? { prizes: PRIZES[goal] } : stageOf(goal, { seats, stackBB }); return { prizes: prizeText(x.prizes), others: groupText(x.others) } }
+/** Which goal these texts describe. */
+export const goalIn = ({ prizes, others }, seats, stackBB) => (!prizes ? '' : GOALS.flatMap((g) => g.items || []).map(([k]) => k).find((k) => { const x = goalText(k, seats, stackBB); return x.prizes === prizes && x.others === others }) || 'own')
+export const goalWords = (goal, seats) => (!goal ? 'Every chip is worth the same, as if the winner took everything.' : PRIZES[goal] ? 'They get ' + listed(PRIZES[goal]) + '% of the prizes. Nobody plays at another table.' : stageWords(goal, seats))
+/** What is played for, in words. brief: as a sentence of its own, in which many prizes are only counted. */
+export const prizeWords = ({ prizes, others }, brief = false) => (brief && prizes.length > 8 ? prizes.length + ' prizes from ' + prizes[0] + '% to ' + prizes.at(-1) + '%' : (brief ? 'Prizes: ' : '') + listed(prizes.map((x) => x + '%'))) + (arr(others).length ? '. At other tables: ' + listed(others.map((g) => plural(g.players, 'player') + ' with ' + g.stackBB + ' BB')) : '')
+/** The fields for own numbers. id: how the names of the fields begin. */
+export function prizeFields(id) {
+  const input = (name, more) => el('input', { type: 'text', id: id + name, autocomplete: 'off', maxlength: '2000', 'aria-describedby': id + '-how', ...more }), field = (label, node) => el('label', { class: 'one' }, el('span', {}, label), node), prizes = input('-prizes', { placeholder: '50, 30, 20' }), others = input('-others', { placeholder: '12 x 25' })
+  return { prizes, others, node: el('div', { class: 'own-prizes' }, field('Prizes in percent, the first one first', prizes), field('Players at other tables', others), el('p', { class: 'hint', id: id + '-how' }, '12 x 25 means 12 players with 25 BB each. Leave it empty when nobody plays at another table.')) }
+}
 /** "10 tables, practice hands, 8 players each, stacks of 25 BB" */
 export function describe(config) {
   const c = { ...FALLBACK, ...obj(config) }, one = c.you || c.tables === 1, own = arr(c.stacks).filter((x) => num(x) !== null), from = Math.min(...own), to = Math.max(...own), others = besides(c), used = c.you || !c.players || arr(c.players).includes('solver')
@@ -161,6 +180,8 @@ const RULE = {
   },
 }
 
+const stageWords = (kind, seats) => (RULE.stage[kind] || 'Only this table is left. The first place gets 28% of all prizes, the lowest one here ' + PLACES[seats - 1] + '%.') + (LEFT[kind] ? ' The players at other tables have the average stack of this table.' : '')
+
 /** began(): play starts now. */
 export function createSetup({ tell, goTo, online, began }) {
   let state = {}, edited = false, filled = false, list = null, asked = '', all = false, failed = false
@@ -251,7 +272,7 @@ export function createSetup({ tell, goTo, online, began }) {
     put($('next-first'), 'One table opens. ' + (mixed ? 'The players that you chose sit there' : 'The solver plays every player') + ', each one knowing only their own two cards.'); put($('next-yours'), 'One table opens. You sit at the bottom, in seat 1. ' + (mixed ? 'The players that you chose sit around you' : 'The solver plays the others') + ', each one knowing only their own two cards.')
     put($('players-hint'), c.players ? 'Practice opponents play in a fixed way and make typical mistakes. "The solver" is the one you choose below.' + (c.you ? ' Seat 1 is yours.' : '') : 'Otherwise the solver plays every ' + (c.you ? 'other seat.' : 'seat.'))
     put($('ante-hint'), own.levels && c.ante !== 'none' ? 'How much is paid stands in your plan below.' : RULE.ante[c.ante]); put($('ante-cash-hint'), RULE.cash[c.ante]); put($('blinds-hint'), RULE.blinds[c.blinds]); show($('blinds-hint'), !own.levels); put($('refill-hint'), RULE.refill[c.refill]); put($('solver-hint'), c.players && !c.you && !c.players.includes('solver') ? 'No seat uses this now, because you chose every player above.' : RULE.solver[c.solver]); put($('adapt-hint'), RULE.adapt[c.adapt])
-    put($('stage-hint'), (RULE.stage[kind] || 'Only this table is left. The first place gets 28% of all prizes, the lowest one here ' + PLACES[c.seats - 1] + '%.' + (kind === 'short' ? ' The stacks are very different, see "Different stacks".' : '')) + (LEFT[kind] ? ' The players at other tables have the average stack of this table.' : '') + (kind === 'none' ? '' : ' The solver then plays for prizes, not for chips. These are points, no money.'))
+    put($('stage-hint'), stageWords(kind, c.seats) + (kind === 'short' ? ' The stacks are very different, see "Different stacks".' : '') + (kind === 'none' ? '' : ' The solver then plays for prizes, not for chips. These are points, no money.'))
     if (kind === 'own') { const { sum } = sumOf(typedStage().prizes); put($('stage-sum'), 'Together ' + large(sum) + '%'); put($('groups-hint'), groups.length ? '' : 'Nobody: this is the last table.'); show($('groups-hint'), !groups.length) }
     const first = own.levels && levels.length ? value(levels[0].fields.bb) : NaN; if (own.levels) put($('levels-hint'), (first > 0 && !c.stacks && c.stackBB > 0 ? 'Everything is in chips. ' + large(c.stackBB) + ' BB of level 1 are ' + large(Math.round(c.stackBB * first)) + ' chips. ' : 'Everything is in chips. ') + 'The last level stays until the end.')
     const ready = PRIZES[c.payouts]; put($('prizes-hint'), (ready ? ready.length > 1 ? 'They get ' + listed(ready) + '% of the prizes. ' : '' : 'In percent of all prizes. ') + 'These are points, no money.' + (c.payouts === 'winner' || (own.prizes && places < 2) ? '' : ' The solver then plays for prizes, not for chips.'))

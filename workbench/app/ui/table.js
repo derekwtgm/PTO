@@ -141,7 +141,7 @@ function doing(seat, table) {
   if (t.result || !num(t.hand)) return ['', '', '']
   const last = arr(t.actions).filter((a) => obj(a).seat === s.seat && a.street === t.street).pop(), put_ = num(s.bet) > 0 ? size(s.bet) : ''
   if (last) return [{ check: 'checks', call: 'calls', raise: opens(t.actions, last) ? 'bets' : 'raises to' }[last.type] || '', put_, '']
-  return put_ ? [num(t.straddle) && !/B$/.test(str(s.position)) ? 'straddle' : 'blind', put_, ''] : ['', '', '']
+  return put_ ? [num(s.bet) === num(t.straddle) ? 'straddle' : 'blind', put_, ''] : ['', '', '']
 }
 
 /** The forced bets as a sentence: "Blinds 0.5 and 1.0 BB, ante 0.1 BB from everybody, straddle 2.0 BB". In a tournament they are told in chips, like its levels. */

@@ -730,7 +730,11 @@ Ways from part to part: `go('review', id)`, `go('review', { id, step })`, `go('r
 
 What is calculated stands in one line above all parts (`library.job`, `library.last` in the state) and can be cancelled there. The result is
 asked for by the number of the job (`GET /api/library/calculation?id=`) as soon as the state no longer shows that job as running.
-A file with hands is read piece by piece, cut where a hand begins, and sent in parts one after the other; a full library is a file of some 350 MB, and 2 GB are possible.
+A file with hands is read piece by piece, cut where a hand begins, and sent in parts one after the other; a full library is a file of some 350 MB, and 2 GB are possible. It can be a text of many poker programs, a file of the library, one of the page History, or the hands
+that 6.4 to 6.6 had recorded (docs/study-library.md 4 and 5).
+Where "Tournament" can be chosen, the page asks what is played for with the same fields (`prizeFields` in `setup.js`): a chart before the flop, a scenario, and the notes of a hand from a text; ready choices or own percentages, and the players at other tables as "12 x 25, 3 x 8.5".
+Without prizes the answer says that only chips count. The rake and the prizes of a hand from a text are filled in under "Notes"; its review goes then, and older calculations say that they counted others.
+A hand in which somebody has paid a blind out of turn is shown with a line that says so; nothing can be calculated for it.
 The number of the newest solver stands in one place of the page, `NEWEST` in `opponents.js`; sentences in `index.html` take it from there (`<span data-newest>`).
 Without the library (`library` missing in the state, or `rev` 0) the page says so and asks for nothing.
 A question about a decision of a hand names the hand and the step; the service makes the situation from it, so that both cannot differ.

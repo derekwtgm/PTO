@@ -3,7 +3,8 @@
 import { BB, DASH, STREET, obj, arr, num, str, el, icon, setIcon, put, attr, show, able, keyed, segment, walkable, whole, two, bb, gain, plural, moment, listed, said, saidYou, comma, AppError, get, post, press, asking } from './kit.js'
 import { stakes } from './table.js'
 import { createPlayer, without } from './player.js'
-import { createOpponents } from './ranges.js'
+import { createOpponents, options } from './ranges.js'
+import { GOALS, prizeText, groupText, goalText, goalIn, prizeWords, prizeFields } from './setup.js'
 import { NEWEST, LEARNED } from './opponents.js'
 import { ORIGIN, GAME, JUDGED, counted, lay, aboutOf, toDo, compared, Values, Judgement, Holding, Result } from './values.js'
 
@@ -88,8 +89,8 @@ function createDecisions({ tell, online, toStep, go }) {
   const start = button('Review this hand', () => press(start, async () => { job = str(obj(await post('/api/library/review', { ids: [data.hand.id], seat: whose === 'all' ? 'all' : Number(whose) === data.hand.hero ? 'hero' : Number(whose), version: version.value, ...(given() ? { against: given() } : {}) })).job) || null; enable() }, tell), { id: 'review-start', class: 'btn go', 'data-busy': 'Starting' })
   const worst = button('Show the largest mistake', () => toStep(data.review.worst.step), { id: 'review-worst' }), figures = {}, fact = (name) => { const text = el('dd'), node = el('div', {}, el('dt', {}, name), text); figures[name] = text; return node }
   const sum = el('dl', { class: 'figures' }, fact('Score'), fact('Lost'), fact('Decisions')), about = el('p', { class: 'hint' }), first = el('div', { class: 'first-review' }, el('h3', {}, 'This hand was not reviewed yet'), el('p', {}, 'The solver looks at every decision once more, with more time than at a table, and compares what was done with the other choices.'))
-  const list = el('div', { class: 'deeds', role: 'group', 'aria-label': 'The decisions of the hand' }), walk = walkable(list, '.deed', '', (b) => b.hasAttribute('aria-current')), nobody = el('p', { class: 'empty', hidden: true }, 'No cards of the players are known in this hand, so the solver cannot judge a decision.'), estimates = el('p', { class: 'hint' }, 'All values are estimates. They depend on what the solver assumes about the cards of the others.')
-  const options = el('div', { class: 'review-options' }, field('Whose decisions', who), field('Solver', version), el('div', { class: 'row' }, start, worst)), others = createOthers('Hands that you give a player count at every decision of this hand, whatever the player did before. For a single decision use "What if".'), node = el('div', { class: 'study-view' }, first, sum, about, options, others.node, nobody, list, estimates), given = () => { const x = others.rivals.value(); return x.ranges || x.styles }
+  const list = el('div', { class: 'deeds', role: 'group', 'aria-label': 'The decisions of the hand' }), walk = walkable(list, '.deed', '', (b) => b.hasAttribute('aria-current')), nobody = el('p', { class: 'empty', hidden: true }, 'No cards of the players are known in this hand, so the solver cannot judge a decision.'), estimates = el('p', { class: 'hint' }, 'All values are estimates. They depend on what the solver assumes about the cards of the others.'), missing = el('p', { class: 'hint' })
+  const options = el('div', { class: 'review-options' }, field('Whose decisions', who), field('Solver', version), el('div', { class: 'row' }, start, worst)), others = createOthers('Hands that you give a player count at every decision of this hand, whatever the player did before. For a single decision use "What if".'), node = el('div', { class: 'study-view' }, first, sum, about, missing, options, others.node, nobody, list, estimates), given = () => { const x = others.rivals.value(); return x.ranges || x.styles }
 
   const players = () => arr(data.hand.players).map(obj), known = () => players().filter((p) => arr(p.cards).length === 2), judged = () => { const r = data.review; return new Map(arr(obj(r).decisions).map(obj).map((d) => [d.step, d])) }
   const entries = () => [...list.known?.values() ?? []].flatMap((s) => [...s.rows.known?.values() ?? []])
@@ -98,16 +99,17 @@ function createDecisions({ tell, online, toStep, go }) {
 
   function draw() {
     if (!data) return
-    const { hand } = data, seats = known(), review = data.review && obj(data.review), seen = judged(), size = num(hand.bb) ?? 100
+    const { hand } = data, seats = known(), can = seats.length > 0 && !arr(hand.posts).length, review = data.review && obj(data.review), seen = judged(), size = num(hand.bb) ?? 100
     keyed(who, [...seats.map((p) => [String(p.seat), str(p.position, 'Seat ' + (p.seat + 1)) + (p.seat === hand.hero ? ' (you)' : '')]), ...(seats.length > 1 ? [['all', 'Everybody whose cards are known']] : [])], ([v]) => v, ([v]) => ({ node: el('option', { value: v }) }), (v, [, words]) => put(v.node, words)); if (who.value !== whose) who.value = whose
     rows = data.decisions.filter((d) => (whose === 'all' ? seats.some((p) => p.seat === d.seat) : d.seat === Number(whose)) && STREETS.includes(d.street)).sort((a, b) => a.step - b.step)
-    show(first, !review && seats.length > 0); show(sum, !!review); show(about, !!review); show(nobody, !seats.length); show(options, seats.length > 0); show(others.node, seats.length > 0); others.rivals.set(players().filter((p) => String(p.seat) !== whose)); show(estimates, !!review && rows.length > 0); put(start.lastChild, review ? 'Review again' : 'Review this hand'); start.classList.toggle('go', !review)
+    show(first, !review && can); show(sum, !!review); show(about, !!review); show(nobody, !seats.length); show(options, can); show(others.node, can); others.rivals.set(players().filter((p) => String(p.seat) !== whose)); show(estimates, !!review && rows.length > 0); put(start.lastChild, review ? 'Review again' : 'Review this hand'); start.classList.toggle('go', !review)
     if (review) {
       const list = arr(review.decisions).map(obj), prize = review.unit === 'prize', words = Object.entries(JUDGED).map(([w, [name]]) => [list.filter((d) => d.word === w).length, name.toLowerCase()]).filter(([n]) => n).map(([n, w]) => n + ' ' + w + (/mistake/.test(w) && n > 1 ? 's' : ''))
       put(figures.Score, num(review.score) === null ? DASH : whole(review.score) + ' of 100'); put(figures.Lost, num(review.loss) === null ? DASH : review.loss < 0.005 ? 'nothing' : two(review.loss) + BB); put(figures.Decisions, listed(words) || DASH)
       const whom = review.seat === 'all' ? 'everybody whose cards are known' : str(obj(players().find((p) => p.seat === review.seat)).position, 'one player')
       put(about, 'Decisions of ' + whom + ', reviewed ' + moment(review.at) + ' with solver ' + str(review.version, 'of an unknown version') + '.' + (review.version && review.version !== NEWEST ? ' This is an older version. ' + NEWEST + ' is newer.' : '') + (num(review.unclear) ? ' For ' + plural(review.unclear, 'decision') + ' the solver found no result.' : '') + (prize ? ' The solver counted prizes, and here they are shown in big blinds of about the same worth.' : '') + (review.against ? ' The others were given hands or a way of playing that you chose.' : '') + arr(review.notes).filter((x) => str(x)).map((x) => ' ' + x).join(''))
     }
+    const rules = obj(hand.rules), cup = hand.kind === 'tournament', lacks = can && hand.origin === 'import' && (cup ? !arr(rules.prizes).length : num(rules.rakePercent) === null); show(missing, lacks); if (lacks) put(missing, 'You can fill in the ' + (cup ? 'prizes' : 'rake') + ' of this hand under "Notes".' + (review ? '' : ' Until then the solver ' + (cup ? 'counts only chips.' : 'does not count it.')))
     const mistake = num(obj(obj(review).worst).step); show(worst, mistake !== null && rows.some((d) => d.step === mistake))
     keyed(list, STREETS.filter((s) => rows.some((d) => d.street === s)), (s) => hand.id + s, (s) => { const cards = el('span'), total = el('span', { class: 'total' }), rows = el('ul'); return { cards, total, rows, node: el('section', {}, el('h4', {}, el('span', {}, STREET[s][0].toUpperCase() + STREET[s].slice(1)), cards, total), rows) } }, (v, s) => {
       lay(v.cards, arr(hand.board).slice(...{ preflop: [0, 0], flop: [0, 3], turn: [3, 4], river: [4, 5] }[s]), 'light'); const of = obj(obj(obj(review).streets)[s]); put(v.total, num(of.score) === null || whose !== String(review.seat) ? '' : 'Score ' + whole(of.score))
@@ -207,8 +209,9 @@ function createMore({ tell, online, go, hand, name }) {
   return {
     node, enable,
     update(decision, j, size, open) {
-      d = decision; judged = j; about = aboutOf(d, size, { played: { type: d.type, amount: d.type === 'raise' ? d.amount : 0 } }); const own = arr(obj(j).choices).map(obj).find((c) => c.chosen === true && c.type === d.type); if (own) about.played = { type: own.type, amount: own.amount }; show(node, open); if (!open && !made) return
-      if (!made) make(); const { actions, players } = hand(), gone = arr(actions).slice(0, d.step).filter((a) => obj(a).type === 'fold').map((a) => a.seat); made.others2.rivals.set(arr(players).map(obj).filter((p) => p.seat !== d.seat && !gone.includes(p.seat)))
+      d = decision; judged = j; about = aboutOf(d, size, { played: { type: d.type, amount: d.type === 'raise' ? d.amount : 0 } }); const own = arr(obj(j).choices).map(obj).find((c) => c.chosen === true && c.type === d.type); if (own) about.played = { type: own.type, amount: own.amount }; if (arr(hand().posts).length) open = false; show(node, open); if (!open && !made) return      // posts: nothing can be calculated for such a hand, and the line above it says why
+      if (!made) make(); const rules = JSON.stringify(hand().rules); if (made.rules && made.rules !== rules) { job = null; show(made.sideBox, false); show(made.otherBox, false) } made.rules = rules      // these results counted other prizes or another rake
+      const { actions, players } = hand(), gone = arr(actions).slice(0, d.step).filter((a) => obj(a).type === 'fold').map((a) => a.seat); made.others2.rivals.set(arr(players).map(obj).filter((p) => p.seat !== d.seat && !gone.includes(p.seat)))
       const has = !!judged; show(made.judgement.node, has); show(made.values.node, has && arr(judged.choices).length > 0); show(made.others.node, has)
       if (has) { made.judgement.update(judged); made.values.update({ choices: judged.choices, evUnit: judged.evUnit }, about); made.others.update(judged.assumed) }
       const notes = has ? arr(judged.notes).filter((x) => str(x)).join(' ') : ''; put(made.notes, notes); show(made.notes, !!notes)
@@ -234,9 +237,21 @@ function createNotes({ tell, online, renew, gone }) {
   let hand = null, names = null, open = false, quiet = 0, lost = false      // lost: something was not saved because the app did not answer
   const title = el('input', { type: 'text', id: 'note-title', maxlength: '120', autocomplete: 'off' }), note = el('textarea', { id: 'note-text', rows: '5', maxlength: '5000' }), tags = el('input', { type: 'text', id: 'note-tags', maxlength: '900', autocomplete: 'off', 'aria-describedby': 'note-hint' }), told = el('p', { class: 'fine', role: 'status' }), wrong = el('p', { class: 'problem', role: 'alert', hidden: true }), again = button('Try to save again', () => press(again, store, tell), { id: 'note-again', hidden: true, 'data-busy': 'Saving' })
   const hero = el('select', { id: 'note-hero', onchange: () => press(hero, async () => { const { id } = hand, seat = hero.value === '' ? null : Number(hero.value); await post('/api/library/hand/change', { id, hero: seat }); renew(id); if (hand?.id === id) { hand.hero = seat; put(told, 'Saved.') } }, tell).then(() => { hero.value = looked() }) }), facts = {}, fact = (name) => { const text = el('dd'), node = el('div', {}, el('dt', {}, name), text); facts[name] = { text, node }; return node }
-  const list = el('dl', { class: 'facts' }, ['Played', 'Game', 'Comes from', 'Added', 'Result', 'Marks'].map(fact)), people = el('ul', { class: 'people', 'aria-label': 'The players' }), reveal = el('input', { type: 'checkbox', id: 'note-names', role: 'switch', onchange: () => { open = reveal.checked; draw() } }), named = el('label', { class: 'switch' }, reveal, el('i'), el('span', {}, 'Show the names of the players'))
+  // What a text does not say about its game. It has a button of its own: a list of prizes that is half finished would count, and the review that did not count it goes
+  const amount = (id) => { const f = el('input', { type: 'text', id, inputmode: 'decimal', maxlength: '7', autocomplete: 'off' }); comma(f); return f }, rake = amount('note-rake'), cap = amount('note-cap'), own = prizeFields('note'), size = () => { const all = arr(hand.players).map((p) => num(obj(p).before) ?? 0); return [all.length, Math.round(all.reduce((a, b) => a + b, 0) / all.length / hand.bb * 10) / 10] }
+  const goal = el('select', { id: 'note-goal', onchange: () => { if (goal.value === 'own') { own.prizes.focus(); return } const x = goal.value ? goalText(goal.value, ...size()) : { prizes: '', others: '' }; own.prizes.value = x.prizes; own.others.value = x.others } }), look = () => { goal.value = goalIn({ prizes: own.prizes.value.trim(), others: own.others.value.trim() }, ...size()) }; options(goal, [['', 'Not known, only chips count'], ...GOALS.slice(1)]); own.node.addEventListener('input', look)
+  const why = el('p', { class: 'hint' }), bad = el('p', { class: 'problem', role: 'alert', hidden: true }), done = el('p', { class: 'fine', role: 'status' }), title2 = el('h3'), prizes = el('div', { class: 'hand-rules' }, field('What was played for', goal), own.node), rakes = el('div', { class: 'form-row' }, field('Rake in percent', rake), field('At most, in BB', cap)), say = (text) => { put(bad, text); show(bad, !!text) }; let filled = ''      // these rules stand in the fields
+  const count = button('Save', () => press(count, async () => { put(done, ''); const { id, kind } = hand, got = obj(await post('/api/library/hand/change', { id, rules: kind === 'tournament' ? { prizes: own.prizes.value, others: own.others.value } : { rakePercent: rake.value, rakeCapBB: cap.value } })); renew(id); if (hand?.id !== id) return; hand.rules = obj(got.rules); fill(); put(done, 'Saved.' + (got.dropped ? ' The review did not count this and is gone. Review the hand again.' : '')) }, say), { id: 'note-rules', type: 'submit', 'data-busy': 'Saving' })
+  const paid = el('form', { class: 'hand-rules', onsubmit: (e) => e.preventDefault() }, title2, why, prizes, rakes, bad, el('div', { class: 'row' }, count), done)
+  /** The rules of the hand come into the fields when they are others than before; what is just being typed stays. */
+  function fill(fresh) {
+    const r = obj(hand.rules), cup = hand.kind === 'tournament', key = JSON.stringify([hand.kind, r]); show(paid, hand.origin === 'import'); show(prizes, cup); show(rakes, !cup); put(title2, cup ? 'Prizes' : 'Rake'); if (fresh) { say(''); put(done, '') } if (!fresh && key === filled) return; filled = key
+    put(why, (cup ? 'Texts of hands do not say the prizes. Fill them in, and the solver counts them, not only chips.' : 'Texts of hands do not say how many percent are taken from each pot. Fill it in, and the solver counts it.') + ' A review that did not count this is gone then.')
+    own.prizes.value = prizeText(r.prizes); own.others.value = groupText(r.others); rake.value = num(r.rakePercent) ?? ''; cap.value = num(r.rakeCapBB) || ''; look()
+  }
+  const list = el('dl', { class: 'facts' }, ['Played', 'Game', 'Prizes', 'Rake', 'Comes from', 'Added', 'Result', 'Marks'].map(fact)), people = el('ul', { class: 'people', 'aria-label': 'The players' }), reveal = el('input', { type: 'checkbox', id: 'note-names', role: 'switch', onchange: () => { open = reveal.checked; draw() } }), named = el('label', { class: 'switch' }, reveal, el('i'), el('span', {}, 'Show the names of the players'))
   const drop = asking('Delete this hand', () => 'Delete this hand with its notes? This cannot be undone.', (b) => press(b, async () => { await post('/api/library/hand/delete', { ids: [hand.id] }); clearTimeout(quiet); hand = null; gone() }, tell))
-  const node = el('div', { class: 'study-view' }, field('Title', title), field('Note', note), field('Your tags', tags), el('p', { class: 'hint', id: 'note-hint' }, 'Separate several tags with commas, for example: river, big pot. What you write is saved by itself.'), told, wrong, again, field('The player you look at', hero), el('h3', {}, 'About this hand'), list, named, people, drop.node)
+  const node = el('div', { class: 'study-view' }, field('Title', title), field('Note', note), field('Your tags', tags), el('p', { class: 'hint', id: 'note-hint' }, 'Separate several tags with commas, for example: river, big pot. What you write is saved by itself.'), told, wrong, again, field('The player you look at', hero), paid, el('h3', {}, 'About this hand'), list, named, people, drop.node)
 
   const words = () => ({ title: title.value.trim(), note: note.value.trim(), tags: [...new Set(tags.value.split(',').map((x) => x.trim().replace(/^#/, '')).filter(Boolean))] }), was = () => ({ title: str(hand.title), note: str(hand.note), tags: arr(hand.tags).filter((x) => str(x)) }), unsaved = () => !!hand && JSON.stringify(words()) !== JSON.stringify(was())
   /** Saves what was written. When this is not possible the words stay in the fields, and the reason is told. */
@@ -255,8 +270,8 @@ function createNotes({ tell, online, renew, gone }) {
   function draw() {
     if (!hand) return; const players = arr(hand.players).map(obj), size = hand.bb, won = (p) => (hand.unfinished === true || num(p.stack) === null || num(p.before) === null ? null : p.stack - p.before), foreign = players.some((p) => str(p.name))
     keyed(hero, [['', 'Nobody'], ...players.map((p) => [String(p.seat), str(p.position, 'Seat ' + (p.seat + 1)) + (p.seat === hand.you ? ' (you played this seat)' : '')])], ([v]) => 'o' + v, ([v]) => ({ node: el('option', { value: v }) }), (v, [, w]) => put(v.node, w)); if (hero.value !== looked() && document.activeElement !== hero && !hero.hasAttribute('aria-busy')) hero.value = looked()
-    const marks = arr(hand.marks).map((m) => str(m) || str(obj(m).id)).filter(Boolean).map((m) => names?.get(m) || (names ? m.replace(/^[^:]*:/, '') : '')).filter(Boolean)
-    for (const [name, text] of Object.entries({ Played: moment(hand.playedAt), Game: [GAME[hand.kind], plural(players.length, 'player'), stakes(hand).replace('Blinds', 'blinds')].filter(Boolean).join(', '), 'Comes from': (ORIGIN[hand.origin] || 'Unknown') + (num(hand.table) && num(hand.hand) ? ', table ' + hand.table + ', hand ' + hand.hand : ''), Added: moment(hand.addedAt), Result: str(hand.text), Marks: marks.join(', ') })) { put(facts[name].text, text === DASH ? '' : text); show(facts[name].node, !!facts[name].text.textContent) }
+    const rules = hand.origin === 'import' ? {} : obj(hand.rules), marks = arr(hand.marks).map((m) => str(m) || str(obj(m).id)).filter(Boolean).map((m) => names?.get(m) || (names ? m.replace(/^[^:]*:/, '') : '')).filter(Boolean)
+    for (const [name, text] of Object.entries({ Played: moment(hand.playedAt), Game: [GAME[hand.kind], plural(players.length, 'player'), stakes(hand).replace('Blinds', 'blinds')].filter(Boolean).join(', '), Prizes: arr(rules.prizes).length ? prizeWords(rules) : '', Rake: num(rules.rakePercent) ? rules.rakePercent + '%' + (num(rules.rakeCapBB) ? ' up to ' + rules.rakeCapBB + BB : '') : '', 'Comes from': (ORIGIN[hand.origin] || 'Unknown') + (num(hand.table) && num(hand.hand) ? ', table ' + hand.table + ', hand ' + hand.hand : ''), Added: moment(hand.addedAt), Result: str(hand.text), Marks: marks.join(', ') })) { put(facts[name].text, text === DASH ? '' : text); show(facts[name].node, !!facts[name].text.textContent) }
     show(named, foreign); if (reveal.checked !== open) reveal.checked = open
     keyed(people, players, (p) => p.seat, () => { const who = el('b'), name = el('span', { class: 'name' }), chips = el('span'), cards = el('span', { class: 'shown-cards' }), hidden = el('span', { class: 'meta' }, 'cards not known'), end = el('span', { class: 'gain' }); return { who, name, chips, cards, hidden, end, node: el('li', {}, who, name, chips, cards, hidden, end) } }, (v, p) => {
       put(v.who, str(p.position, 'Seat ' + (p.seat + 1))); put(v.name, foreign && open ? str(p.name) : ''); show(v.name, !!v.name.textContent); put(v.chips, bb(p.before, size) + BB); const two = arr(p.cards).length === 2; lay(v.cards, two ? p.cards : []); show(v.cards, two); show(v.hidden, !two); put(v.end, gain(won(p), size)); attr(v.end, 'data-tone', won(p) > 0 ? 'good' : null)
@@ -264,13 +279,13 @@ function createNotes({ tell, online, renew, gone }) {
   }
   return {
     node,
-    enable() { able(again, online()); able(hero, online()); drop.able(online()); if (lost && online()) store() },
+    enable() { able(again, online()); able(hero, online()); able(count, online()); drop.able(online()); if (lost && online()) store() },
     set(next, fresh) {
       if (fresh && unsaved()) store()      // it belongs to the hand before
       const keep = !fresh && unsaved(), typed = document.activeElement; hand = next; const now = was()
       if (!keep) for (const [f, value] of [[title, now.title], [note, now.note], [tags, now.tags.join(', ')]]) if (f.value !== value && (fresh || typed !== f)) f.value = value
       if (fresh) { put(told, ''); show(wrong, false); show(again, false); node.querySelector('.asking:not([hidden])')?.dispatchEvent(new Event('keep')) }
-      draw(); if (!names) { names = new Map(); get('/api/library').then((x) => { names = new Map(counted(obj(x).marks).map((m) => [m.id, m.name])); draw() }, () => { names = null }) }
+      fill(fresh); draw(); if (!names) { names = new Map(); get('/api/library').then((x) => { names = new Map(counted(obj(x).marks).map((m) => [m.id, m.name])); draw() }, () => { names = null }) }
     },
   }
 }
@@ -284,7 +299,7 @@ function createKept({ tell, online, open: toHand, explore }) {
   async function load(rev) {
     const mine = ++asked; busy = true
     try { const got = obj(await get('/api/library/calculations')); if (mine !== asked) return; list = arr(got.calculations).map(obj).filter((c) => str(c.id)); had = rev; came = true; put(problem, '') } catch (e) { if (mine !== asked) return; put(problem, e.message); if (!(e instanceof AppError)) console.error(e) }
-    busy = false; last = Date.now(); draw()
+    busy = false; last = Date.now(); const v = rows.known?.get(opened); if (v) v.read = false; draw()      // the hand of what stands open can have changed
   }
   function create(c) {
     const title = el('b'), meta = el('span', { class: 'meta' }), result = new Result(), about = el('p', { class: 'hint' }), wrong = el('p', { class: 'problem', role: 'alert', hidden: true }), hand = button('Open the hand', () => toHand({ id: v.c.hand, step: v.c.step })), charts = button('Open it in the charts', () => explore({ calculation: v.c.id }))
@@ -292,11 +307,11 @@ function createKept({ tell, online, open: toHand, explore }) {
     const v = { c, title, meta, result, about, wrong, hand, charts, drop, box, whole: null, deed: el('button', { type: 'button', class: 'calculation', onclick: () => { opened = opened === v.c.id ? null : v.c.id; draw(); bring(v) } }, title, meta) }
     return Object.assign(v, { node: el('li', {}, v.deed, box) })
   }
-  /** The whole calculation is asked for when it is opened for the first time. */
+  /** The whole calculation is asked for when it is opened, and again when something in the library has changed. */
   async function read(v) {
-    v.reading = true
+    const first = !v.whole; v.reading = true
     try { v.whole = obj(await get('/api/library/calculation?' + new URLSearchParams({ id: v.c.id }))); put(v.wrong, '') } catch (e) { v.whole = null; put(v.wrong, e.message); if (!(e instanceof AppError)) console.error(e) }
-    v.reading = false; v.read = true; draw(); bring(v)
+    v.reading = false; v.read = true; draw(); if (first) bring(v)
   }
   /** What was opened comes into view, at least its beginning. */
   const bring = (v) => { if (opened === v.c.id && v.node.checkVisibility()) v.node.scrollIntoView({ block: 'nearest' }) }
@@ -304,8 +319,8 @@ function createKept({ tell, online, open: toHand, explore }) {
     show(problem, !!problem.textContent); show(none, came && !list.length); show(more, list.length > many)
     keyed(rows, list.slice(0, many), (c) => c.id, create, (v, c) => {
       const open = c.id === opened; v.c = c; put(v.title, str(c.title, 'A calculation')); put(v.meta, [moment(c.at), str(c.words), arr(c.versions).length && 'solver ' + arr(c.versions).map((x) => str(x)).join(', ')].filter((x) => x && x !== DASH).join(' · ')); attr(v.deed, 'aria-expanded', String(open)); show(v.box, open); if (!open) return
-      if (!v.whole && !v.reading && !v.read) read(v)
-      const whole = obj(v.whole), known = !!v.whole && v.result.update(whole); show(v.result.node, known); show(v.wrong, !!v.wrong.textContent); show(v.charts, !!v.whole && !known); show(v.hand, !!str(c.hand)); put(v.about, str(c.note)); show(v.about, !!v.about.textContent)
+      if (!v.reading && !v.read) read(v)
+      const whole = obj(v.whole), known = !!v.whole && v.result.update(whole); show(v.result.node, known); show(v.wrong, !!v.wrong.textContent); show(v.charts, !!v.whole && !known); show(v.hand, !!str(c.hand)); put(v.about, [str(whole.changed), str(c.note)].filter(Boolean).join(' ')); show(v.about, !!v.about.textContent)
     })
     enable()
   }

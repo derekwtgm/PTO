@@ -2,7 +2,7 @@
 // Scenarios, training and progress for the stand-in of the study library (library-service.js). The questions are decisions of hands that the stand-in has played itself, turned so that the user sits at seat 0, as in the app;
 // what a choice is worth is invented. Of the filters only position and street are looked at. The forms are those of app/service/library/scenarios.js, training.js and progress.js.
 //   search: so many more times the app says that it still looks for a question. trouble: why there is none. past: judged decisions of earlier days, for the progress
-const { LABELS } = require('../../app/engine/position-map.js'), { UserError } = require('../../app/service/errors.js'), { play } = require('./library-spots.js')
+const { LABELS } = require('../../app/engine/position-map.js'), { UserError } = require('../../app/service/errors.js'), { play } = require('./library-spots.js'), { money } = require('../../app/service/library/spot.js')
 const no = (code, message) => { throw new UserError(code, message) }, cut = (x, n = 1) => Math.round(x * 10 ** n) / 10 ** n, WORDS = ['best', 'fine', 'small', 'mistake', 'big'], named = (list) => list.map(([id, name]) => ({ id, name })), card = (c) => '23456789TJQKA'[c >> 2] + 'cdhs'[c & 3]
 
 const CHOICES = {
@@ -16,7 +16,7 @@ const CHOICES = {
 function check(x) {
   const g = x.situation || {}, [from, to = from] = [].concat(g.depthBB ?? 100), players = g.stacksBB ? g.stacksBB.length : g.players ?? 6
   if (!(from >= 1 && to <= 1000 && from <= to)) no('bad-scenario', 'The stacks must be between 1 and 1,000 big blinds, the smaller number first.'); if (arrOf(x.position).some((p) => !LABELS[players].includes(p))) no('bad-scenario', 'With ' + players + ' players nobody sits there.')
-  return { ...(x.id && { id: x.id }), name: (x.name || '').trim(), text: x.text || '', kind: x.kind || 'cash', situation: { sb: 50, bb: 100, ante: 0, anteType: 'none', straddle: 0, rakePercent: 0, rakeCapBB: 0, prizes: null, others: null, mixed: false, stacksBB: null, ...g, players, depthBB: [from, to] }, position: x.position || 'any', street: x.street || 'any', filters: x.filters || {}, styles: x.styles || null, difficulty: x.difficulty || 'all' }
+  return { ...(x.id && { id: x.id }), name: (x.name || '').trim(), text: x.text || '', kind: x.kind || 'cash', situation: { sb: 50, bb: 100, ante: 0, anteType: 'none', straddle: 0, rakePercent: 0, rakeCapBB: 0, prizes: null, others: null, mixed: false, stacksBB: null, ...g, ...money({ kind: x.kind || 'cash', bb: 100, ...g }), players, depthBB: [from, to] }, position: x.position || 'any', street: x.street || 'any', filters: x.filters || {}, styles: x.styles || null, difficulty: x.difficulty || 'all' }
 }
 const arrOf = (x) => (!x || x === 'any' ? [] : [].concat(x))
 const READY = [['opening', 'The first raise', 'Nobody has entered the pot yet. Which hands are good enough for the first raise, and how much should it be?', { street: ['preflop'], filters: { pot: ['unopened'] } }], ['blind-defence', 'Defending the blinds', 'You have paid a blind, and another player raises. Fold, call, or raise again?', { street: ['preflop'], position: ['SB', 'BB'], filters: { pot: ['raised'], before: ['defence'] } }],

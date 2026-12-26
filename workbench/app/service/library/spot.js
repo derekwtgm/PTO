@@ -8,8 +8,10 @@ const questions = require('./questions.js')
 const { STYLES, COMBOS, OLD_CHIPS } = questions
 const RANKS = '23456789TJQKA', SUITS = 'cdhs'
 const ANTES = Object.freeze(['none', 'each', 'big'])
-/** What a text does not say about its game, so that nothing can count it. The words stand in "unknown" of a situation, and every answer to it tells the sentence. */
-const UNKNOWN = Object.freeze({ rake: 'The rake of this game is not known and was not counted.', prizes: 'Counted in chips, because the prizes are not known.' })
+/** What a text does not say about its game, or what somebody who has built a situation has not given, so that nothing can count it. The words stand in "unknown" of a situation, and every answer to it tells the sentence. */
+const UNKNOWN = Object.freeze({ rake: 'The rake of this game is not known and was not counted.', prizes: 'Counted in chips, because the prizes are not known.', chips: 'Counted in chips, because no prizes are given.' })
+/** A hand in which a blind was paid out of turn (walk.js, "posts"). A question to the solver has no place for that, and without it the pot and the hands of this player would be wrong. */
+const LATE = 'In this hand somebody paid an extra blind, because they were new at the table or had missed one. The solver cannot be asked about that, so the hand can be looked at, but not judged.'
 const LIMITS = Object.freeze({ bb: 10000000, chips: 1e9, steps: 400, prizes: 300, others: 10, players: 100000 })
 
 const isInt = Number.isSafeInteger
@@ -30,6 +32,33 @@ function cardsIn(x, what) {
   return list
 }
 
+/**
+ * The prizes and the players at other tables can also be text, as a user writes them and as the address of a chart has them: "50, 30, 20" (percent, the first place first) and "12 x 25, 3 x 8.5"
+ * (so many players with so many big blinds each). Between semicolons a comma can only be a decimal point ("28; 17; 5,5"). Empty text stands for none; what is no number becomes NaN, and the check says what is possible.
+ */
+const entries = (text) => (text.length > 10000 ? '?' : text.includes(';') ? text.replace(/(\d),(?=\d)/g, '$1.') : text).replace(/\s+/g, ' ').replace(/ ?[x*\u00d7] ?/gi, 'x').replaceAll(' %', '%').split(/[;, ]+/).filter(Boolean), numberIn = (x) => /^\d*\.?\d+%?$/.test(x) ? parseFloat(x) : NaN
+const prizesIn = (x) => typeof x !== 'string' ? x ?? null : x.trim() ? entries(x).map(numberIn) : null
+const othersIn = (x) => typeof x !== 'string' ? x ?? null : x.trim() ? entries(x).map((y) => { const [players, stackBB, ...rest] = y.split('x').map(numberIn); return { players, stackBB: rest.length ? NaN : stackBB } }) : null
+
+/** What a game takes from the pot and what it pays: checks the rake, the prizes and the players at other tables. Returns a tidy copy, or throws a UserError that says what has to be changed. */
+function money({ kind, bb, rakePercent = 0, rakeCapBB = 0, ...s }) {
+  if (!number(rakePercent, 0, 50) || !number(rakeCapBB, 0, 10000)) no('The rake must be between 0 and 50 percent, and its limit between 0 and 10,000 big blinds (0 for no limit).')
+  let prizes = prizesIn(s.prizes), others = othersIn(s.others)
+  if (prizes !== null) {
+    if (Array.isArray(prizes) && prizes.length > LIMITS.prizes) no('There can be at most ' + LIMITS.prizes + ' prizes.')
+    if (!Array.isArray(prizes) || !prizes.length || !prizes.every((x) => number(x, 0, 100)) || prizes.some((x, i) => i > 0 && x > prizes[i - 1]) || !(prizes[0] > 0)) no('The prizes must be percent, the first place first, and no place may get more than the one before it.')
+    if (sum(prizes) > 100.5) no('The prizes add up to more than 100 percent.')
+    prizes = prizes.slice()
+  }
+  if (others !== null) {
+    if (!Array.isArray(others) || others.length > LIMITS.others || !others.every((x) => plain(x) && whole(x.players, 1, LIMITS.players) && number(x.stackBB, 0, 1e6) && x.stackBB * bb >= 1)) no('The players at other tables: give up to ' + LIMITS.others + ' groups, each with a number of players and their chips in big blinds, for example 12 x 25.')
+    others = others.length ? others.map((x) => ({ players: x.players, stackBB: x.stackBB })) : null
+  }
+  if (kind === 'cash' && prizes) no('A cash game has no prizes. Choose a tournament, or take the prizes out.')
+  if (others && !prizes) no('Players at other tables matter only when there are prizes. Fill in the prizes too, or take the other tables out.')
+  return { rakePercent, rakeCapBB, prizes, others }
+}
+
 /** Turns the text of a range into 1,326 weights from 0 to 1. It belongs to ranges.js; study.js connects it. */
 let readRange = (text) => require('./ranges.js').readRange(text)
 const useRanges = (read) => { readRange = read }
@@ -42,35 +71,21 @@ const either = (ranges, styles) => { if (ranges && styles) no('Choose either han
  */
 function check(s) {
   if (!plain(s)) no('There is no situation to look at.')
-  const { kind = 'cash', sb = 50, bb = 100, ante = 0, straddle = 0, rakePercent = 0, rakeCapBB = 0, dealer = 0 } = s, anteType = s.anteType ?? (ante ? 'each' : 'none')
+  const { kind = 'cash', sb = 50, bb = 100, ante = 0, straddle = 0, dealer = 0 } = s, anteType = s.anteType ?? (ante ? 'each' : 'none')
   if (!['cash', 'tournament'].includes(kind)) no('Choose a cash game or a tournament.')
   if (!whole(bb, 1, LIMITS.bb) || !whole(sb, 1, bb)) no('The blinds must be whole numbers of chips, and the small blind not larger than the big blind.')
   if (!ANTES.includes(anteType)) no('Choose who pays the ante: everybody, only the big blind, or nobody.')
   if (!whole(ante, 0, 4 * bb)) no('The ante must be a whole number of chips, at most four big blinds.')
   if (straddle !== 0 && !whole(straddle, 2 * bb, LIMITS.chips)) no('A straddle is at least two big blinds.')
-  if (!number(rakePercent, 0, 50) || !number(rakeCapBB, 0, 10000)) no('The rake must be between 0 and 50 percent, and its limit between 0 and 10,000 big blinds (0 for no limit).')
+  const { rakePercent, rakeCapBB, prizes, others } = money({ ...s, kind, bb })
 
   if (!Array.isArray(s.stacks) || s.stacks.length > SEATS || !s.stacks.every((x) => whole(x, 0, LIMITS.chips)) || sum(s.stacks) > LIMITS.chips) no('Give every player a whole number of chips, at most a billion for the whole table.')
   const stacks = Array.from({ length: SEATS }, (_, i) => s.stacks[i] || 0)
   if (stacks.filter((x) => x > 0).length < 2) no('At least two players need chips.')
   if (!whole(dealer, 0, SEATS - 1) || !stacks[dealer]) no('The dealer button must be at a player with chips.')
 
-  let prizes = s.prizes ?? null, others = s.others ?? null
-  if (prizes !== null) {
-    if (Array.isArray(prizes) && prizes.length > LIMITS.prizes) no('There can be at most ' + LIMITS.prizes + ' prizes.')
-    if (!Array.isArray(prizes) || !prizes.length || !prizes.every((x) => number(x, 0, 100)) || prizes.some((x, i) => i > 0 && x > prizes[i - 1]) || !(prizes[0] > 0)) no('The prizes must be percent, the first place first, and no place may get more than the one before it.')
-    if (sum(prizes) > 100.5) no('The prizes add up to more than 100 percent.')
-    prizes = prizes.slice()
-  }
-  if (others !== null) {
-    if (!Array.isArray(others) || others.length > LIMITS.others || !others.every((x) => plain(x) && whole(x.players, 1, LIMITS.players) && number(x.stackBB, 0, 1e6) && x.stackBB * bb >= 1)) no('The players at other tables: give up to ' + LIMITS.others + ' groups, each with a number of players and their chips in big blinds.')
-    others = others.length ? others.map((x) => ({ players: x.players, stackBB: x.stackBB })) : null
-  }
-  if (kind === 'cash' && prizes) no('A cash game has no prizes. Choose a tournament, or take the prizes out.')
-  if (others && !prizes) no('Players at other tables matter only when there are prizes. Fill in the prizes too, or take the other tables out.')
-
   // it goes along only as long as nobody has filled it in
-  const open = { rake: kind === 'cash' && !rakePercent, prizes: kind === 'tournament' && !prizes }, unknown = Object.keys(UNKNOWN).filter((x) => open[x] && Array.isArray(s.unknown) && s.unknown.includes(x))
+  const open = { rake: kind === 'cash' && !rakePercent, prizes: kind === 'tournament' && !prizes, chips: kind === 'tournament' && !prizes }, unknown = Object.keys(UNKNOWN).filter((x) => open[x] && Array.isArray(s.unknown) && s.unknown.includes(x))
 
   const own = cardsIn(s.cards, 'Your cards'), board = cardsIn(s.board, 'The cards of the board')
   if (own.length !== 0 && own.length !== 2) no('A player holds two cards.')
@@ -149,17 +164,17 @@ function weightsOf(text, who) {
 /**
  * The situation of a hand of the library (design 3.1) before its action number step (0 is the first one). seat: whose decision is looked at; without it, that of the player who
  * acted there. Only what this player could know goes in: his own cards, and of the board what was on the table. What the others turned out to have never does.
- * A hand of the simulator without prizes was played for the first place, one from a text without them does not say what it was played for.
+ * A hand of the simulator without prizes was played for the first place, one from a text without them does not say what it was played for, and to a question of a training nobody has given any.
  */
 function fromHand(hand, step, seat) {
   const { players = [], actions = [], rules = {} } = hand, stacks = new Array(SEATS).fill(0)
-  if (!players.every((p) => whole(p.seat, 0, SEATS - 1) && isInt(p.before))) no('The chips of the players are missing in this hand, so it cannot be calculated.', 'no-chips')
+  if (!players.every((p) => whole(p.seat, 0, SEATS - 1) && isInt(p.before))) no('The chips of the players are missing in this hand, so it cannot be calculated.', 'no-chips'); if (hand.posts?.length) no(LATE, 'missed-blind')
   if (!whole(step, 0, actions.length)) no('This hand has no such step.', 'no-step')
   for (const p of players) stacks[p.seat] = p.before
   const hero = seat ?? actions[step]?.seat ?? null, own = players.find((p) => p.seat === hero)?.cards, prizes = rules?.prizes ?? null
   const s = { kind: prizes ? 'tournament' : hand.kind || 'cash', sb: hand.sb, bb: hand.bb, ante: hand.anteType === 'none' ? 0 : hand.ante, anteType: hand.anteType, straddle: rules?.straddle ?? hand.straddle ?? 0, rakePercent: rules?.rakePercent || 0, rakeCapBB: rules?.rakeCapBB || 0,
     prizes, others: prizes ? rules?.others ?? null : null, dealer: hand.dealer, stacks, hero, cards: own && own.length === 2 ? own : null, board: hand.board || [], actions: actions.slice(0, step).map((a) => ({ type: a.type, amount: a.type === 'raise' ? a.amount : 0 })),
-    unknown: [...(rules?.rakePercent === null ? ['rake'] : []), ...(hand.origin === 'import' ? ['prizes'] : [])] }
+    unknown: [...(rules?.rakePercent === null ? ['rake'] : []), ...(hand.origin === 'import' ? ['prizes'] : hand.origin === 'training' ? ['chips'] : [])] }
   const at = play(s)
   return { ...at.situation, board: at.board.map(nameOf).join('') }
 }
@@ -213,4 +228,4 @@ function question(situation, { version = '5.41', seat, against = null, want = nu
   return { ...questions.live(p, { ...o, version }), at: p, missing }
 }
 
-module.exports = { check, play, question, fromHand, untold, ready, useRanges, either, cardsIn, nameOf, told, LIMITS, STYLES }
+module.exports = { check, money, play, question, fromHand, untold, ready, useRanges, either, cardsIn, nameOf, told, LIMITS, STYLES, LATE }
