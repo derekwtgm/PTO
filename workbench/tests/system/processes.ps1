@@ -2,7 +2,8 @@
 #   "<number> list"           all processes whose program file lies in the folder of the test
 #   "<number> end-solver"     ends one solver process that is calculating just now, and tells its number (0: none was seen)
 #   "<number> freeze-solver"  lets one that works out a decision stand still, and tells its number (0: none was seen; "refused": this cannot be done here)
-# It only touches processes from the folder EMW_FOLDER. It ends by itself when the long run is gone.
+#   "<number> size 12,34"     the memory that these processes have for themselves, together: those of the browser with the window of the app
+# It only touches processes from the folder EMW_FOLDER; at others it only looks. It ends by itself when the long run is gone.
 $ErrorActionPreference = 'SilentlyContinue'
 $folder = $env:EMW_FOLDER.TrimEnd('\') + '\'
 [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false
@@ -35,6 +36,8 @@ while ($null -ne ($line = [Console]::In.ReadLine())) {
         }
       } catch { } finally { $one.Dispose() }
     }
+  } elseif ($what -like 'size *') {
+    $answer.own = [int64](Get-Process -Id ($what.Substring(5) -split ',') | Measure-Object -Property PrivateMemorySize64 -Sum).Sum
   } else {
     $answer.processes = @(Get-CimInstance Win32_Process | Where-Object { Ours $_.ExecutablePath } | ForEach-Object {
       [ordered]@{ pid = [int]$_.ProcessId; name = [string]$_.Name; memory = [int64]$_.WorkingSetSize; own = [int64]$_.PrivatePageCount; handles = [int]$_.HandleCount; threads = [int]$_.ThreadCount; cpu = [math]::Round(($_.KernelModeTime + $_.UserModeTime) / 1e7, 1) }

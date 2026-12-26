@@ -35,7 +35,7 @@ const STEPS = Object.freeze({
   speed: { text: 'another speed while playing', codes: [] },
   lie: { text: 'a solver that gives wrong answers, two answers, or none', codes: ['refused:', 'late:', 'unread:', 'held:solver', 'held:too-slow', 'paused:all-held', 'paused:solver-', 'paused:user'] },
   emergency: { text: 'emergency stop, Reset, then the saved game went on', codes: [] },
-  dashboard: { text: 'the dashboard was closed and opened again', codes: ['paused:dashboard-closed'] },
+  dashboard: { text: 'a dashboard was closed and opened again; play pauses when no other one is open', codes: ['paused:dashboard-closed'] },
   'no-strategy': { text: 'the strategy file of the solver was taken away and came back', codes: ['paused:solver-', 'paused:user', 'refused:crash', 'refused:refused-input', 'unread:'] },
   seat: { text: 'a game with a seat of the user: wrong, old, doubled and forbidden actions', codes: [] },
   'no-solver': { text: 'the solver program was taken away and came back', codes: ['paused:solver-', 'paused:user', 'refused:crash', 'unread:'] },
@@ -45,7 +45,7 @@ const STEPS = Object.freeze({
 const GENTLE = Object.keys(STEPS).filter((k) => !['kill-service', 'restart'].includes(k))
 
 const MINUTES = 240, SESSION_MINUTES = 15, STEP_MINUTES = 2.5
-const LIMITS = Object.freeze({ inTime: 0.999, memoryShare: 0.25, memoryMB: 64, memoryMinutes: 30 })      // of the agreement for 6.14, chapter 5
+const LIMITS = Object.freeze({ inTime: 0.999, memoryShare: 0.25, memoryMB: 64, memoryMinutes: 30, page: { heapMB: 8, elements: 500, listeners: 100, ownMB: 128 } })      // of the agreement for 6.14, chapter 5; page: so much more than a quarter may the page of the window need later
 
 /** Settings that the app can play: what it does not know, or does not accept in this combination, is left out and told. */
 function fitting(game, { defaults, validateConfig }, fixed) {
@@ -60,9 +60,9 @@ function fitting(game, { defaults, validateConfig }, fixed) {
 /**
  * The plan of a run. app: { defaults, validateConfig } of the program that is tested. solver, settings: for every session. steps: the kinds of steps that are
  * wanted; without it all of them. Service and program are only restarted in the first and in the last sessions, so that between them one
- * service plays for hours: only then its memory says something.
+ * service plays for hours: only then its memory says something. window: the window of the app is open all the time, in a real browser.
  */
-function makePlan({ minutes = MINUTES, tables = 10, solver = null, settings = {}, steps = Object.keys(STEPS), seed = 6140, app }) {
+function makePlan({ minutes = MINUTES, tables = 10, solver = null, settings = {}, steps = Object.keys(STEPS), seed = 6140, window = false, app }) {
   const count = Math.max(Math.ceil(minutes / SESSION_MINUTES), Math.min(SHORT.length, Math.ceil(minutes))), order = count < GAMES.length ? SHORT.concat(GAMES.map((_, i) => i).filter((i) => !SHORT.includes(i))) : GAMES.map((_, i) => i)
   const fixed = { ...settings, tables, ...(solver ? { solver } : {}) }, left = new Set()
   const sessions = Array.from({ length: count }, (_, n) => {
@@ -76,10 +76,13 @@ function makePlan({ minutes = MINUTES, tables = 10, solver = null, settings = {}
   for (const [n, kind] of hard) if (steps.includes(kind)) sessions[n].steps.splice(Math.ceil(sessions[n].steps.length / 2), 0, kind)
   // spread over the session, with some time before the first one and after the last one
   for (const s of sessions) s.steps = s.steps.map((kind, i) => ({ kind, at: Math.round(s.ms * (i + 1) / (s.steps.length + 1)) }))
-  return { format: 'eightmax-long-run', version: 1, minutes, tables, solver, settings, seed, sessions, leftOut: [...left] }
+  return { format: 'eightmax-long-run', version: 1, minutes, tables, solver, settings, seed, window: Boolean(window), sessions, leftOut: [...left] }
 }
+
+/** Is this session one of the first two or of the last two? Only there everything is closed once in a while; in between one service and one window live for hours. */
+const atTheEdge = (n, count) => n < 2 || n > count - 3
 
 /** Is this note of the app one that the step allows? */
 const allows = (kind, code) => (STEPS[kind]?.codes || []).some((c) => c.endsWith(':') || c.endsWith('-') ? code.startsWith(c) : code === c)
 
-module.exports = { GAMES, STEPS, LIMITS, MINUTES, makePlan, allows }
+module.exports = { GAMES, STEPS, LIMITS, MINUTES, makePlan, atTheEdge, allows }

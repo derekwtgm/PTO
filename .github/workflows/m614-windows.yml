@@ -161,8 +161,13 @@ jobs:
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         continue-on-error: true
         with: { pattern: long-state-*, path: '${{ runner.temp }}/states' }
+      - name: What steers Microsoft Edge, for the window of the app
+        working-directory: workbench/tests/windows/browser
+        run: npm ci --ignore-scripts --no-audit --no-fund
       - id: start
         name: The run begins, or goes on
+        env:
+          NODE_PATH: ${{ github.workspace }}/workbench/tests/windows/browser/node_modules
         run: >-
           node workbench/tests/windows/long.js start --at "$RUNNER_TEMP/long" --release "$RUNNER_TEMP/release" --tools "$RUNNER_TEMP/tools" --state "$RUNNER_TEMP/states"
           --minutes ${{ fromJSON(needs.plan.outputs.long).minutes }} --tables ${{ fromJSON(needs.plan.outputs.long).tables }}

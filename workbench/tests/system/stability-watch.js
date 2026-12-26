@@ -15,7 +15,7 @@ const LIMITS = Object.freeze({ play: 3000, table: 8000, think: 2500, stream: 500
  *   back     something that can only grow has become less; a card twice; decisions that were not confirmed
  */
 class Watch {
-  #playing = false; #open = false; #tables = new Map(); #last = null; #seen = 0; #moved = 0; #count = -1; #session = null; #looked; #told = new Set(); #odd = []
+  #playing = false; #open = false; #tables = new Map(); #last = null; #seen = 0; #moved = 0; #count = -1; #session = null; #looked; #told = new Set(); #odd = []; #since = null
   /** slower: everything may take so many times as long, for Wine. */
   constructor({ tables, slower = 1, now = () => performance.now() }) {
     this.tables = tables; this.now = now; this.limits = Object.fromEntries(Object.entries(LIMITS).map(([k, v]) => [k, v * slower])); this.#looked = now()
@@ -25,7 +25,9 @@ class Watch {
   /** The looking begins. Before that the program was started, which may take a while. */
   begin() { this.#looked = this.now() }
   /** From now on the tables are expected to play, or not. In between nothing that stands still is wrong. */
-  expect(playing) { this.#playing = playing; this.#start() }
+  expect(playing) { this.#playing = playing; this.#since = playing ? this.now() : null; this.#start() }
+  /** Since when the tables are expected to play, or null while something is done to the app. The same value before and after something means that nothing was done meanwhile. */
+  get calm() { return this.#since }
   /** Is a stream of states open? */
   stream(open) { this.#open = open; this.#seen = this.now() }
   get last() { return this.#last }

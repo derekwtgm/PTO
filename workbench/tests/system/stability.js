@@ -3,29 +3,30 @@
 // The long run: the real program with its real solver plays for hours at ten tables, all kinds of games one after the other. Meanwhile buttons are
 // pressed and parts of the program are ended, blocked or taken away on purpose. The run can be cut off at any moment and goes on later; only
 // the time in which all tables really played counts. Every recorded hand is checked with separate rules (audit.js).
-//   node tests/system/stability.js <program folder> <work folder> [--minutes 240] [--tables 10] [--solver 5.40] [--settings '{"adapt":"off"}'] [--steps all|none|pause,stop,...]
+//   node tests/system/stability.js <program folder> <work folder> [--minutes 240] [--tables 10] [--window] [--solver 5.40] [--settings '{"adapt":"off"}'] [--steps all|none|pause,stop,...]
 //   node tests/system/stability.js <work folder> --continue       goes on after it was stopped or cut off
 //   node tests/system/stability.js <work folder> --look           tells how far it is, and what has been found
 // The program folder: the app built for Linux (what tools/tree.js has made, or the folder "app" in it), or the Windows program with "EightMax Workbench.exe"
 // (in Windows, or in Wine on Linux). It is copied; the original is never touched. In the work folder: state.json (every minute), result.json and result.txt (after every session), journal.jsonl.
+// --window: the real page of the app is open all the time in a browser that nobody sees, as it is for a user (stability-window.js; needs Playwright, and Microsoft Edge on Windows).
 // More options: --display :96 (Wine), --slower 3 (everything may take so many times as long; 3 for Wine), --liar <file> (lying-solver.cpp as a program).
 const fs = require('node:fs'), os = require('node:os'), path = require('node:path'), { createHash } = require('node:crypto')
 const { auditFiles, sessionsIn } = require('./audit.js'), { Journal, put, get, hold, copy } = require('./stability-files.js'), { hostFor, suitable, claim, sooner, wait, EXE } = require('./stability-host.js')
-const { makePlan, STEPS, MINUTES } = require('./stability-plan.js'), { progressOf, resultOf, told } = require('./stability-result.js'), { steps, NotTested, buildLiar, must } = require('./stability-steps.js'), { Watch } = require('./stability-watch.js')
+const { makePlan, STEPS, MINUTES } = require('./stability-plan.js'), { progressOf, resultOf, told } = require('./stability-result.js'), { steps, NotTested, buildLiar, must } = require('./stability-steps.js'), { Watch } = require('./stability-watch.js'), { Window } = require('./stability-window.js')
 
-const SAMPLE_MS = 10000, STATE_MS = 60000, LOOK_MS = 250, FALLS = 12      // after so many standstills and crashes going on makes no sense
+const SAMPLE_MS = 10000, WINDOW_MS = 60000, STATE_MS = 60000, LOOK_MS = 250, FALLS = 12      // after so many standstills and crashes going on makes no sense
 class Stopped extends Error {}
 const score = (r) => (r.verdict.startsWith('passed') ? 0 : 1)
 
 class Run {
-  watch = null; falls = 0; count = 0; expected = false; stopping = false; #stream = null; #timer = null; #sampledAt = 0; #sampling = null; #toldAt = 0; #lastCpu = null; #now = null; #before = 0; #lifeStarted = 0
+  watch = null; falls = 0; count = 0; expected = false; stopping = false; #stream = null; #timer = null; #sampledAt = 0; #sampling = null; #toldAt = 0; #lastCpu = null; #now = null; #before = 0; #lifeStarted = 0; #lookedAt = -Infinity
 
   constructor(work, options) {
     this.work = work; this.options = options; this.plan = get(path.join(work, 'plan.json')); this.tables = this.plan.tables; this.journal = new Journal(path.join(work, 'journal.jsonl')); this.files = path.join(work, 'files'); this.checkedAt = path.join(work, 'checked')
     for (const f of [this.files, this.checkedAt]) fs.mkdirSync(f, { recursive: true })
     this.host = hostFor({ program: path.join(work, 'program'), work, display: options.display }); this.slower = options.slower || this.plan.slower; this.progress = progressOf(this.plan, this.journal.lines)
     this.sessions = this.plan.sessions.map((s, n) => ({ ...s, played: this.progress.sessions[n].played, done: new Set(this.progress.sessions[n].done.keys()), game: this.progress.sessions[n].game, finished: this.progress.sessions[n].finished, starts: 0 }))
-    this.watch = new Watch({ tables: this.tables, slower: this.slower }); this.count = this.sessions.reduce((n, s) => n + s.done.size, 0)
+    this.window = this.plan.window ? new Window({ slower: this.slower, size: (pids) => this.host.size(pids) }) : null; this.watch = new Watch({ tables: this.tables, slower: this.slower }); this.count = this.sessions.reduce((n, s) => n + s.done.size, 0)
   }
 
   say(text) { console.log(new Date().toISOString().slice(0, 19).replace('T', ' ') + '  ' + text) }
@@ -48,6 +49,11 @@ class Run {
   /** Every service that is started gets a line of its own: memory can only be compared between two restarts. */
   async lives(how) {
     await this.until((v) => v.solver.status === 'ready', 60000 * this.slower, 'the solver is ready'); this.expected = false; this.#lifeStarted = Date.now(); const { service } = await this.host.processes(); this.journal.add('life', { how, pid: service?.pid ?? null }); if (!this.#stream) await this.open()
+    if (this.window) try { await this.window.at(this.host.address) } catch (e) { this.window.faults.push('the window could not be opened: ' + e.message.split('\n')[0]) }
+  }
+  /** Starts the browser for the window of the app. Without one the run goes on all the same, and the result says so. */
+  async #browse() {
+    try { await this.window.open(); this.journal.add('window', { browser: this.window.name }); this.say('the window of the app is open in ' + this.window.name) } catch (e) { const error = e.message.split('\n')[0].slice(0, 300); await this.window.close(); this.window = null; this.journal.add('window', { error }); this.say('the window of the app cannot be opened here: ' + error) }
   }
 
   /** Begins the game of a session of the plan, or goes on with it when the app has saved it. */
@@ -82,10 +88,16 @@ class Run {
     if (performance.now() - this.#toldAt > STATE_MS) this.tell()
   }
   #cpu() { let idle = 0, all = 0; for (const { times } of os.cpus()) { idle += times.idle; for (const k in times) all += times[k] } const old = this.#lastCpu; this.#lastCpu = { idle, all }; return old && all > old.all ? Math.round((1 - (idle - old.idle) / (all - old.all)) * 1000) / 10 : null }
+  /** What the window of the app shows and needs. Whether it shows the right thing can only be said when nothing was done to the app meanwhile. */
+  async #see() {
+    const { calm } = this.watch; if (calm === null) return null; this.#lookedAt = performance.now(); let x
+    try { await this.window.at(this.host.address); x = await this.window.look(async () => (await this.state({ ms: 5000 })).session.text) } catch (e) { x = { right: false, error: e.message.split('\n')[0].slice(0, 300) } }
+    return this.watch.calm === calm ? x : x.error ? null : { ...x, right: null }
+  }
   async #sample(s) {
-    const v = this.watch.last, cpu = this.#cpu(), p = await this.host.processes(); if (!v) return
+    const window = this.window && performance.now() - this.#lookedAt >= WINDOW_MS ? await this.#see() : null, v = this.watch.last, cpu = this.#cpu(), p = await this.host.processes(); if (!v) return
     const { memory, gpu } = v.performance, { totals } = v.session, card = gpu.available ? { name: gpu.name, percent: gpu.percent, memoryUsedMB: gpu.memoryUsedMB, temperatureC: gpu.temperatureC } : null
-    this.journal.add('sample', { n: s.n, played: Math.round(s.played), hands: totals.hands, decisions: totals.decisions, late: totals.late, busy: v.solver.busy, queued: v.solver.queued, cpu, appCpu: v.performance.cpu.percent, appMB: memory.appMB, usedMB: memory.usedMB, ...(card ? { gpu: card } : {}), ...p, longest: Object.fromEntries(Object.entries(this.watch.longest).map(([k, x]) => [k, Math.round(x)])) }); this.link()
+    this.journal.add('sample', { n: s.n, played: Math.round(s.played), hands: totals.hands, decisions: totals.decisions, late: totals.late, busy: v.solver.busy, queued: v.solver.queued, cpu, appCpu: v.performance.cpu.percent, appMB: memory.appMB, usedMB: memory.usedMB, ...(card ? { gpu: card } : {}), ...(window ? { window } : {}), ...p, longest: Object.fromEntries(Object.entries(this.watch.longest).map(([k, x]) => [k, Math.round(x)])) }); this.link()
   }
   /** The state of the run for somebody who looks at it, and for whoever goes on with it. */
   tell(what = this.#now ? 'playing' : 'working') {
@@ -132,13 +144,14 @@ class Run {
   async play() {
     try {
       await this.host.tidy(); await this.check(true); if (this.sessions.some((s) => s.steps.some((x) => x.kind === 'lie'))) try { this.standIn() } catch { /* told when it is needed */ }
+      if (this.window) await this.#browse()
       await this.host.open(); this.watch.begin(); this.#timer = setInterval(() => this.#look(), LOOK_MS); await this.lives('the program was started')
       for (const s of this.sessions) if (!s.finished) await this.session(s)
       this.journal.add('end')
     } catch (e) {
       if (!(e instanceof Stopped)) { this.journal.add('gave-up', { text: e.message.slice(0, 1000) }); this.say('The run cannot go on: ' + e.stack) } else this.say('stopped on request')
     } finally {
-      this.expected = true; clearInterval(this.#timer); await this.#sampling; this.close(); try { await this.host.shut() } catch (e) { if (!this.stopping) this.problem('end', 'the program did not end as it should: ' + e.message) }
+      this.expected = true; clearInterval(this.#timer); await this.#sampling; this.close(); await this.window?.close(); try { await this.host.shut() } catch (e) { if (!this.stopping) this.problem('end', 'the program did not end as it should: ' + e.message) }
       await this.tidy()
     }
   }
@@ -214,7 +227,7 @@ function prepare(program, work, o) {
 
 async function main(args) {
   const option = (name, value) => { const i = args.indexOf('--' + name); if (i < 0) return value; const [, v] = args.splice(i, value === false ? 1 : 2); return value === false ? true : v }
-  const goOn = option('continue', false), look = option('look', false), o = { minutes: Number(option('minutes', MINUTES)), tables: Number(option('tables', 10)), solver: option('solver', null), settings: JSON.parse(option('settings', '{}')), slower: Number(option('slower', 0)) || undefined }, list = option('steps', option('faults', 'all')), more = { display: option('display', undefined), liar: option('liar', undefined), slower: o.slower }
+  const goOn = option('continue', false), look = option('look', false), o = { minutes: Number(option('minutes', MINUTES)), tables: Number(option('tables', 10)), window: option('window', false), solver: option('solver', null), settings: JSON.parse(option('settings', '{}')), slower: Number(option('slower', 0)) || undefined }, list = option('steps', option('faults', 'all')), more = { display: option('display', undefined), liar: option('liar', undefined), slower: o.slower }
   const places = args.map((x) => path.resolve(x)); let work = places.at(-1); o.steps = list === 'all' ? Object.keys(STEPS) : list === 'none' ? [] : list.split(',')
   const unknown = o.steps.filter((x) => !STEPS[x]); if (args.some((x) => x.startsWith('--')) || places.length !== (goOn || look ? 1 : 2) || !(o.minutes > 0) || !(o.tables >= 1 && o.tables <= 10) || unknown.length) { console.error(unknown.length ? 'Unknown steps: ' + unknown + '. There are: ' + Object.keys(STEPS) : fs.readFileSync(__filename, 'utf8').split('\n').slice(2, 11).map((l) => l.replace(/^\/\/ ?/, '')).join('\n')); return 2 }
   if (look) { const s = get(path.join(work, 'state.json')); console.log(s ? JSON.stringify(s, null, 1) : 'no state yet'); if (fs.existsSync(path.join(work, 'result.txt'))) console.log('\nAfter the last finished session:\n' + fs.readFileSync(path.join(work, 'result.txt'), 'utf8')); return 0 }

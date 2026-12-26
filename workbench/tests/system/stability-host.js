@@ -52,6 +52,10 @@ class Host {
   async get(url, o) { const r = await this.request('GET', url, undefined, o); if (r.status !== 200) throw new Error(url + ' ' + r.status + ' ' + r.text.slice(0, 200)); return r.json }
   async post(url, body = {}, o) { const r = await this.request('POST', url, body, o); if (r.status !== 200) throw Object.assign(new Error(url + ' ' + r.status + ' ' + r.text.slice(0, 200)), { code: r.json?.code }); return r.json }
   state(o) { return this.get('/api/state', o) }
+  /** Where the page of the app is, with its key. */
+  get address() { return 'http://127.0.0.1:' + this.port + '/#' + this.token }
+  /** What these processes need together, without what they share with others: { ownMB }, or null. They are those of the browser with the window of the app (stability-window.js). */
+  async size(pids) { const list = pids.map((pid) => proc.look(pid)).filter(Boolean); return list.length ? { ownMB: Math.round(list.reduce((n, x) => n + (x.ownMB ?? x.memoryMB), 0)) } : null }
 
   /** An open stream is an open dashboard. visit(state) is called for every state. */
   stream(visit) {
@@ -236,6 +240,7 @@ class WindowsHost extends LauncherHost {
     const seen = (p) => p && { pid: p.pid, memoryMB: Math.round(p.memory / MIB * 10) / 10, ownMB: Math.round(p.own / MIB * 10) / 10, threads: p.threads, handles: p.handles, cpuS: p.cpu, childrenS: null }, of = (name) => all.filter((p) => p.name.toLowerCase() === name.toLowerCase()).map(seen)
     return { service: of('node.exe')[0] || null, launcher: of(EXE)[0] || null, solvers: together([...of('mwcli.exe'), ...of('mwcli-real.exe')]) }
   }
+  async size(pids) { const x = await this.#ask('size ' + pids.join(',')); return x?.own ? { ownMB: Math.round(x.own / MIB) } : null }
   async tidy() { if ((await this.#all())?.length) { await this.call(this.exe, ['--quit', '--data', this.data]); await wait(3000); for (const p of await this.#all() || []) end(p.pid) } this.restoreSolver() }
   async leave() { this.#helper?.stdin.end() }
 }

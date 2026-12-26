@@ -3,7 +3,7 @@
 // stability-plan.js). Each one gets the run r and the session s, checks at once that the app reacts as it should, and throws when it does not. It
 // gives back what is worth knowing. After each one the run itself makes sure that all tables play again, and measures how long that took.
 const fs = require('node:fs'), path = require('node:path'), { spawnSync } = require('node:child_process')
-const { sooner, wait } = require('./stability-host.js')
+const { sooner, wait } = require('./stability-host.js'), { atTheEdge } = require('./stability-plan.js')
 
 const must = (right, text) => { if (!right) throw new Error(text) }
 /** This cannot be tried here. It is told as "not tested", never as passed. */
@@ -52,9 +52,12 @@ const steps = {
     await r.post('/api/session/reset'); await r.kept(s, v); await r.begin(s); return { ms, ...(unseen ? { solverProcesses: 'could not be seen here' + (r.host.unseen ? ': ' + r.host.unseen : '') } : {}) }
   },
 
-  async dashboard(r) {
-    r.close(); const began = performance.now(), v = await r.until((x) => x.session.state === 'paused', 15000, 'play pauses when no dashboard is open'); must(v.session.reason.code === 'dashboard-closed', 'paused because of ' + v.session.reason.code)
-    const ms = Math.round(performance.now() - began); await r.open(); await r.post('/api/session/resume'); return { pausedAfterMs: ms }
+  async dashboard(r, s) {
+    if (r.window && !atTheEdge(s.n, r.sessions.length)) {      // the window of the app stays, so somebody still looks, and play goes on
+      r.close(); const a = await r.state(); await wait(7000); const b = await r.state(); must(b.session.state === 'running' && b.session.totals.decisions > a.session.totals.decisions, 'one of two dashboards was closed, and then the state was ' + b.session.state + (b.session.reason ? ' because of ' + b.session.reason.code : '')); await r.open(); return { window: 'stayed open' }
+    }
+    await r.window?.away(); r.close(); const began = performance.now(), v = await r.until((x) => x.session.state === 'paused', 15000, 'play pauses when no dashboard is open'); must(v.session.reason.code === 'dashboard-closed', 'paused because of ' + v.session.reason.code)
+    const ms = Math.round(performance.now() - began); await r.open(); await r.window?.at(r.host.address); await r.post('/api/session/resume'); return { pausedAfterMs: ms }
   },
 
   async 'kill-solver'(r) {

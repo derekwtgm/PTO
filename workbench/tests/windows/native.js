@@ -78,6 +78,6 @@ function shot(file, part, screen) {
 /** One page or answer: { status, text }. Not fetch(): in Wine that one of the Node.js for Windows gets no connection. */
 const page = (url) => new Promise((resolve, reject) => { http.get(url, (r) => { let text = ''; r.setEncoding('utf8').on('data', (t) => { text += t }).on('end', () => resolve({ status: r.statusCode, text })).on('error', reject) }).on('error', reject) })
 /** A browser for the tests: Chromium on Linux, Microsoft Edge on Windows. The package needs no browser of its own for that. */
-const browser = () => { let p; try { p = require('playwright') } catch { p = require('playwright-core') } return p.chromium.launch(WIN ? { channel: 'msedge' } : {}) }
+const browser = (more = {}) => { let p; try { p = require('playwright') } catch { p = require('playwright-core') } return p.chromium.launch({ ...(WIN ? { channel: 'msedge' } : {}), ...more }) }
 
 module.exports = { WIN, IN_WINE, WHERE, ANYWHERE, toWindows, command, environment, script, probe, processes, below, launchers, closeBrowser, kill, remove, place, mirror, copy, takeAway, unzip, shot, page, browser }

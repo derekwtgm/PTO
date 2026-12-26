@@ -50,7 +50,7 @@ const actions = {
     if (fs.existsSync(NOTE)) throw new Error('There is a run in this folder already'); fs.mkdirSync(AT, { recursive: true })
     const old = o.state && newest(o.state), liar = path.join(path.resolve(o.tools || AT), 'lying-solver.exe'); let args = [RUN, '--continue']
     if (old && old.lines.some((l) => l.t === 'end')) { outputs({ finished: true }); console.log('The run has reached its end in an earlier job: ' + old.name); return 0 }
-    if (old) { native.copy(old.at, RUN); native.copy(unpacked(), path.join(RUN, 'program')) } else args = [unpacked(), RUN, '--minutes', o.minutes, '--tables', o.tables]
+    if (old) { native.copy(old.at, RUN); native.copy(unpacked(), path.join(RUN, 'program')) } else args = [unpacked(), RUN, '--minutes', o.minutes, '--tables', o.tables, '--window']
     if (fs.existsSync(liar)) args.push('--liar', liar)
     remember({ startedAt: Date.now(), probe: o.tools ? path.join(path.resolve(o.tools), 'launcher', 'tools', 'probe.exe') : '', span: Number(o.span || SPAN), shown: 0, wrong: old ? progress().wrong : 0, from: old ? old.name : null })
     // Nothing of this step may stay open in it, or GitHub would wait here for the end of the run: no input, no output, a group of its own.

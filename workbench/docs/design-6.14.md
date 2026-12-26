@@ -143,7 +143,7 @@ Decisions at the tables come first. Study work gets a lane of its own: at most o
 
 ## 3. The study library
 
-Folder `library\` in the data folder of the app. It has nothing to do with the history, which deletes its oldest files; what is in the library stays until the user deletes it.
+Folder `library\` in the data folder of the app. It has nothing to do with the history, which deletes its oldest files when it needs the room; what is in the library stays until the user deletes it.
 Code in `app/service/library/`. `index.js` puts the parts together:
 
 ```js
@@ -239,8 +239,8 @@ The tests get higher limits for the number and size of files on purpose; that is
 ## 5. The long run
 
 `tests/system/stability.js`: the real app (service, solver, ten tables) plays for four hours, with everything the milestone names: tournaments and cash games, different depths and blinds, pause, resume, emergency stop, loss and return of the solver, saving and continuing. It writes its progress every minute and can go on after
-it was ended at any point (`--continue`); pauses of the test itself do not count as time played. It runs on Linux, in Wine and on Windows itself, and says which. An independent audit replays every recorded hand with its own rules.
-Limits that decide: no crash, no action twice or at a wrong table, no illegal action, no silent solver failure, at least 99.9 % of all decisions within 1,500 ms, memory of the last third at most a quarter plus 64 MB above the first third.
+it was ended at any point (`--continue`); pauses of the test itself do not count as time played. It runs on Linux, in Wine and on Windows itself, and says which. On Linux and Windows the real page of the app is open all the time in a browser that nobody sees (`--window`), as it is for a user. An independent audit replays every recorded hand with its own rules.
+Limits that decide: no crash, no action twice or at a wrong table, no illegal action, no silent solver failure, at least 99.9 % of all decisions within 1,500 ms, memory of the last third at most a quarter plus 64 MB above the first third. The same is asked of the page of the app (a quarter plus 8 MB), which must always show what is played.
 In the app, "Test this PC" gets a third length, four hours, which goes on after an interruption.
 
 ## 6. Names and numbers
