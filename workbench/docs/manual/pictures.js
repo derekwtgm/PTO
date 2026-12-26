@@ -9,7 +9,7 @@ const { chromium } = require('playwright')
 
 const args = process.argv.slice(2), alone = args.length > 0 && !args[0].startsWith('http'), [given, program, solverFile, only] = alone ? [null, args[0], path.join(args[0], 'app/solver/mwcli'), args[1]] : args, OUT = path.join(__dirname, 'pictures')
 if (!program || !solverFile || !fs.existsSync(solverFile)) { console.error('node docs/manual/pictures.js <program folder> [scenes]   or   <address> <program folder> <solver file> [scenes]'); process.exit(2) }
-const wait = (ms) => new Promise((r) => setTimeout(r, ms)), marksFile = path.join(OUT, 'marks.json'), marks = fs.existsSync(marksFile) ? JSON.parse(fs.readFileSync(marksFile, 'utf8')) : {}
+const wait = (ms) => new Promise((r) => setTimeout(r, ms)), marksFile = path.join(OUT, 'marks.json'), marks = () => fs.existsSync(marksFile) ? JSON.parse(fs.readFileSync(marksFile, 'utf8')) : {}
 const SIZE = { width: 1440, height: 900 }, IN_WINDOWS = ['check', 'pc-test', 'missing-solver'], windows = fs.existsSync(path.join(program, 'EightMax Workbench.exe')), LONG = 600000
 const PRIZES_15 = [28, 17, 12, 9, 7, 5.5, 4.5, 3.5, 2.5, 2.5, 2, 2, 1.5, 1.5, 1.5]
 
@@ -48,7 +48,7 @@ async function take(address) {
     if (places) {
       const at = {}; for (const [key, [selector, dx = 0, dy = 0.5]] of Object.entries(places)) { const b = await box(selector); at[key] = { x: +((b.x + b.width * dx - c.x) / c.width * 100).toFixed(2), y: +((b.y + b.height * dy - c.y) / c.height * 100).toFixed(2) } }
       const out = Object.entries(at).find(([, p]) => p.x < 0 || p.x > 100 || p.y < 0 || p.y > 100); if (out) throw new Error('This circle of ' + name + ' is outside the picture: ' + out[0] + ' ' + JSON.stringify(out[1]))
-      marks[name] = at; fs.writeFileSync(marksFile, JSON.stringify(marks, null, 1) + '\n')
+      fs.writeFileSync(marksFile, JSON.stringify({ ...marks(), [name]: at }, null, 1) + '\n')
     }
     await page.screenshot({ path: path.join(OUT, name + '.png'), ...(clip ? { clip } : {}) })
   }
@@ -93,6 +93,7 @@ async function take(address) {
       const hands = (await (await ask('GET', '/api/library/export?form=json')).json()).hands.sort((a, b) => a.startedAt - b.startedAt); await api('POST', '/api/library/hand/delete', { ids: hands.map((h) => h.id) })
       hands.forEach((h, i) => { Object.assign(h, { origin: 'you', hero: 0, table: 1, hand: i + 1, playedAt: Date.now() - Math.floor((hands.length - 1 - i) / hands.length * 24) * 86400000 - (hands.length - i) * 60000, decisions: h.decisions.filter((d) => d.seat !== 0) }) })
       const { ids, skipped } = await api('POST', '/api/library/import', { text: JSON.stringify({ format: 'eightmax-workbench-hands', version: 1, hands }) }); if (skipped.length || ids.length < 60) throw new Error('Too few hands for the library: ' + ids.length + ' ' + JSON.stringify(skipped[0]))
+      for (const [at, what] of [[-2, { star: true }], [-5, { star: true, tags: ['ask a friend'] }]]) await api('POST', '/api/library/hand/change', { id: ids.at(at), ...what })
       await api('POST', '/api/library/review', { ids })
     }
     await free(); await tab('library'); await wait(500); await said()
@@ -116,7 +117,7 @@ async function take(address) {
   const worst = async () => { await page.click('#review-worst'); await page.waitForSelector(OPEN); await wait(1200) }
 
   // ---- the explorer
-  const LEFT = -0.012      // a circle at the left edge of the part in the middle
+  const LEFT = -0.043      // a circle at the left edge of the part in the middle
   const heading = () => page.locator('.explorer-square h2').textContent(), moves = () => page.evaluate(() => [...document.querySelectorAll('.next-move')].map((b, at) => ({ at, text: b.textContent, share: parseFloat((/([\d.]+)%/.exec(b.textContent) || [0, 0])[1]) })))
   const settled = async (act) => { const old = await heading(); await act(); await page.waitForFunction((old) => document.querySelector('.explorer-square h2').textContent !== old, old, { timeout: 60000 }); await wait(500) }
   /** One step on: the most frequent action that begins with one of these words. */
@@ -129,7 +130,7 @@ async function take(address) {
   const scenes = {
     async 'start-page'() {
       await setup(false); await page.check('input[name=tables][value="10"]', { force: true }); await wait(400)
-      await shot('start-page', { places: { buttons: ['#do-stop', 1.3, 0.5], emergency: ['#do-emergency', -0.15, 0.5], lights: ['.strip', 0.5, 0.5], pages: ['#t-help', 1.9, 0.5], settings: ['.setup-form', -0.06, 0.05] } })
+      await shot('start-page', { places: { buttons: ['#do-stop', 1.3, 0.5], emergency: ['#do-emergency', -0.15, 0.5], lights: ['.strip', 0.5, 0.5], pages: ['#t-help', 1.9, 0.5], settings: ['.setup-form', -0.04, 0.05] } })
     },
     async options() {
       await view(1200, 1500); await setup(true); await pick('mode', 'tournament'); await pick('blinds', 'rising'); await pick('payouts', 'top3'); await wait(400); await shot('options', { clip: await around(['#more', '#setup-start', '#setup-what']) }); await setup(false)
@@ -164,7 +165,7 @@ async function take(address) {
     async 'running-10'() { await play({ tables: 10, speed: 'normal', seed: 613 }); await until((s) => s.session.state === 'running' && s.tables.filter((t) => t.board.length >= 3).length >= 3 && s.tables.every((t) => t.stats.hands), LONG); await shot('running-10') },
     async 'table-detail'() {
       const t = await detail({ tables: 4, speed: 'normal', seed: 7, stackBB: 50 }, (t, d) => t.board.length >= 3 && d.choices.length >= 4, (t, d) => d.learned !== false); await page.waitForSelector('#detail .detail-side .choices li')
-      await shot('table-detail', { places: { board: ['#detail .board .card', -0.75, 0.5], seat: ['#detail .seat[title^="' + t.decision.position + ':"]', 0.5, -0.36], decision: ['#detail .decision h2', 0.36, 0.5], choices: ['#detail .detail-side .unit', 0.68, 0.5], time: ['#detail .decision .facts', 0.93, 0.13] } }); await page.keyboard.press('Escape')
+      await shot('table-detail', { places: { board: ['#detail .board .card', -0.75, 0.5], seat: ['#detail .seat[title^="' + t.decision.position + ':"]', -0.04, 0.5], decision: ['#detail .decision h2', 0.36, 0.5], choices: ['#detail .detail-side .choices li', 0.26], time: ['#detail .decision .facts', 0.93, 0.13] } }); await page.keyboard.press('Escape')
     },
     async risk() {
       await view(1200, 1300); const t = await detail({ tables: 1, seats: 8, stackBB: 25, speed: 'normal', seed: 614, stage: { prizes: PRIZES_15, others: [{ players: 8, stackBB: 25 }] } }, (t, d) => d.risk >= 1.1 && d.choices.length >= 4 && d.type !== 'fold', (t, d) => d.learned !== false); await api('POST', '/api/table/hold', { table: t.id }).catch(() => {}); await wait(500)
@@ -175,28 +176,29 @@ async function take(address) {
       await shot('solved', { clip: await around(['#detail .decision h2', '#detail .decision .facts'], 14) })
     },
     async habits() {
+      const CALLS = '#detail .known > li:nth-child(2) ul li:has-text("Calls more often")'
       await view(1200, 1060); await play({ tables: 1, seats: 6, stackBB: 50, speed: 'max', seed: 614, players: ['solver', 'calls', 'tight', 'wild', 'folds', 'raises'] }); await openTable({ tables: 1 })
       const clear = async () => (await api('GET', '/api/table/habits?table=1')).seats.filter((x) => x.used && Object.values(x.traits).some((v) => Math.abs(v.z) >= 4)).length; await until((s) => s.tables[0].stats.hands >= 60, LONG)
       for (const end = Date.now() + LONG; await clear() < 3; await wait(2000)) if (Date.now() > end) throw new Error('The solver never found out something clear about three players')
       await api('POST', '/api/session/pause'); await until((s) => s.session.state === 'paused'); await wait(1500); await page.locator('#detail h3:has-text("What the solver knows")').evaluate((x) => x.scrollIntoView({ block: 'start' })); await wait(500)
-      await shot('habits', { clip: await around(['#detail']), places: { name: ['#detail .seat:has-text("Caller")', 0.38, 0.87], sign: ['#detail .seat:has-text("Caller")', 0.77, 0.87], known: ['#detail .known-box .hint', 0.97, 0.95], numbers: ['#detail .known > li:nth-child(2) ul li', 0.76], sure: ['#detail .known > li:nth-child(2) .sure', -0.55] } })
+      await shot('habits', { clip: await around('#detail', 8), places: { name: ['#detail .seat:has-text("Caller")', -0.03, 0.87], sign: ['#detail .seat:has-text("Caller")', 1.04, 0.87], known: ['#detail .known-box .hint', 0.66, 1], numbers: [CALLS, -0.045], sure: [CALLS + ' .sure', -1.3, 0.2] } })
     },
     async performance() { await play({ tables: 10, speed: 'max', seed: 613 }); await until((s) => s.session.state === 'running', LONG); await tab('performance'); await wait(only ? 45000 : 60000); await shot('performance') },
     async history() { await tab('history'); await pick('history-view', 'lists'); await wait(1200); await shot('history') },
     async library() {
       await library(); await view(1200, 1000); await part('hands'); await page.selectOption('#library-sort', 'newest'); await wait(900)
-      await shot('library', { clip: await around('#p-library', 0), places: { parts: ['#p-library .toolbar .seg', 1.025], filter: ['.library-filter', 0.5, 0.05], order: ['#library-sort', 0.5, -0.15], add: ['#library-add', -0.02, 0], tick: ['label:has(#library-all)', 1.08], hand: ['.library-list .names span:text-is("Hand")', 0.16], loss: ['.library-list .names span:last-child', 0.12], save: ['.library-tools .row .label', -0.2] } })
+      await shot('library', { clip: await around('#p-library', 0), places: { parts: ['#p-library .toolbar .seg', 1.025], filter: ['.library-filter', 0.5, 0.05], order: ['#library-sort', 0.5, -0.45], add: ['#library-add', 0.5, -0.45], tick: ['label:has(#library-all)', 1.13], hand: ['.library-list .names span:text-is("Hand")', 0.22], loss: ['.library-list .names span:last-child', 0.13], save: ['.library-tools .row .label', -0.32] } })
     },
     async 'add-hands'() {
       await library(); await view(1200, 1000); const { hands } = await api('GET', '/api/library/hands?limit=200'), text = await (await ask('GET', '/api/library/export?form=text&ids=' + hands.find((h) => h.board.length >= 3).id)).text()
       await part('hands'); await page.click('#library-add'); await page.fill('#add-text', text.trim()); await page.locator('#add-text').evaluate((x) => { x.scrollTop = 0; x.blur() }); await wait(300); await shot('add-hands', { clip: await around('.library-add') }); await page.click('#add-back')
     },
     async 'hand-review'() {
-      await library(); await view(1200, 1000); await openHand(await goodHand()); await worst()
-      await shot('hand-review', { clip: await around('#p-library', 0), places: { steps: ['#study-first', -0.2], sum: ['.study-side .figures div:nth-child(2)', 1.5], whose: ['#review-seat', 0.6], worst: ['#review-worst', 1.1], deeds: ['.deeds li:nth-child(1) .deed', 0.45], more: ['.study-head .seg', 1.07], star: ['#study-star', -0.35] } })
+      await library(); await view(1200, 1000); await openHand(await goodHand()); await worst(); await page.evaluate(() => { for (let x = document.querySelector('#review-worst'); x; x = x.parentElement) x.scrollTop = 0 }); await wait(300)
+      await shot('hand-review', { clip: await around('#p-library', 0), places: { steps: ['#study-first', -0.2], sum: ['.study-side .figures div:nth-child(2)', 1.5], whose: ['#review-seat', 0.6], worst: ['#review-worst', 1.1], deeds: ['.deeds li:nth-child(1) .deed', 0.42], more: ['.study-head .seg', 0.5, -0.35], star: ['#study-star', 0.5, -0.5] } })
     },
     async decision() {
-      await library(); await view(1200, 1900); await openHand(await goodHand()); await worst(); const c = await around(OPEN, 30); c.y += 30; c.height -= 34
+      await library(); await view(1200, 1900); await openHand(await goodHand()); await worst(); const c = await around(OPEN, 30), last = await box(OPEN + ' > .row'); c.y += 32; c.height = Math.ceil(last.y + last.height + 14) - c.y      // room for the circles at the left
       await shot('decision', { clip: c, places: { word: [OPEN + ' .judged-word', -0.055], lost: [OPEN + ' .figures', -0.055], choices: [OPEN + ' .choices', -0.055, 0.2], others: [OPEN + ' .can-hold', -0.055, 0.6], on: [OPEN + ' > .row', -0.055, 0.25] } })
     },
     async compare() {
@@ -204,11 +206,11 @@ async function take(address) {
     },
     async chart() {
       await view(1200, 1190); await part('explorer'); await page.waitForSelector('.next-move'); await page.selectOption('#chart-players', '6'); await page.selectOption('#chart-position', { label: 'BTN' }); await wait(1500); await page.click('.explorer-square .combo:has-text("A5s")'); await wait(600)
-      await shot('chart', { clip: await around('#p-library', 0), places: { form: ['.explorer-form h3', 0.95], moves: ['.next-moves', LEFT, 0.3], own: ['#explorer-amount', 2.7], view: ['#explorer-view', 1.08], square: ['.explorer-square .matrix-box', LEFT], hand: ['.explorer-side .one-kind', 0.95], groups: ['.explorer-side h3:has-text("Groups of hands")', 0.55] } })
+      await shot('chart', { clip: await around('#p-library', 0), places: { form: ['.explorer-form h3', 0.95], moves: ['.next-moves', LEFT, 0.3], own: ['#explorer-amount', 2.9], view: ['#explorer-view', 1.1], square: ['.explorer-square .matrix-box', LEFT], hand: ['.explorer-side .one-kind', 0.72], groups: ['.explorer-side h3:has-text("Groups of hands")', 0.55] } })
     },
     async explorer() {
       await view(1200, 1190); for (const flop of ['Kh 7d 2c', 'Qs 8h 3d', 'As 9c 4d']) { await toFlop(flop); if (await known() >= 0.6) break } if (await known() < 0.6) throw new Error('On none of these flops the solver knows what to do with most of the hands')
-      await shot('explorer', { clip: await around('#p-library', 0), places: { way: ['.way', LEFT], back: ['#explorer-back', 0, 0], moves: ['.next-moves', LEFT, 0.3], view: ['#explorer-view', 1.08], groups: ['.explorer-side h3:has-text("Groups of hands")', 0.55], holders: ['.explorer-side h3:has-text("What the players can have")', 0.8] } })
+      await shot('explorer', { clip: await around('#p-library', 0), places: { way: ['.way', LEFT], back: ['#explorer-back', -0.33], moves: ['.next-moves', LEFT, 0.3], view: ['#explorer-view', 1.08], groups: ['.explorer-side h3:has-text("Groups of hands")', 0.55], holders: ['.explorer-side h3:has-text("What the players can have")', 0.8] } })
     },
     async river() {
       await view(1200, 1500); await toFlop('Kh 7d 2c'); await next('Bet'); await next('Call'); await deal('9s'); await next('Check'); await next('Check'); await deal('4h'); await next('Check'); await page.click('#explorer-solve')
@@ -228,9 +230,9 @@ async function take(address) {
         if (/^(Small mistake|Mistake)/.test(await page.locator('.training .move-head').first().innerText()) && await page.locator('.training .study-side .choices li').count() >= 4) break
         if (n === 20) throw new Error('Twenty times a call was no small mistake'); await page.click('#train-next')
       }
-      await shot('question', { clip: await around('#p-library', 0), places: { cards: ['.training .table .board', 1.09], word: ['.training .study-side .judged-word', 0.36], come: ['.training .would-come', 0.72], hands: ['#train-explore', 0, 0], next: ['#train-next', 1.12] } }); await page.click('#train-end')
+      await shot('question', { clip: await around('#p-library', 0), places: { cards: ['.training .table .board', 1.09], word: ['.training .study-side .judged-word', 0.36], come: ['.training .would-come', 0.72], hands: ['#train-explore', -0.02, -0.15], next: ['#train-next', 1.12] } }); await page.click('#train-end')
     },
-    async progress() { await library(); await view(1200, 1080); await part('progress'); await wait(900); await shot('progress', { clip: await around('#p-library', 0), places: { figures: ['.progress-head .figures', 0.62], days: ['.progress-charts figcaption', 0.35, 0.12], next: ['.progress-more h3', 0.4], parts: ['#progress-part', 1.15] } }) },
+    async progress() { await library(); await view(1200, 1080); await part('progress'); await wait(900); await shot('progress', { clip: await around('#p-library', 0), places: { figures: ['.progress-head .figures', 0.62], days: ['.progress-charts figcaption', 0.42, 0.06], next: ['.progress-more h3', 0.4], parts: ['#progress-part', 1.2] } }) },
     async platform() { await calm(); await tab('platform'); await wait(400); await shot('platform', { clip: await around(['#pf-name', '#pf-key-hint', '#pf-connect'], 16) }) },
     async study() { await calm(); await tab('study'); await page.click('#st-start'); await until((s) => s.study.status === 'running', 60000); await wait(5000); await shot('study'); await page.click('#st-stop'); await until((s) => s.study.status === 'off') },
     async check() { await calm(); await tab('repair'); await page.click('#dg-run'); await until((s) => s.diagnostics.every((d) => d.status !== 'running')); await wait(600); await shot('check') },
