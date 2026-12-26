@@ -5,7 +5,7 @@
 // On a busy computer many answers come too late. Then the run rightly says "failed" for the limit of 99.9 %; these tests look at the other limits, and
 // then the first one plays one table with the solver version that needs the least work, and both get more time before something is called a standstill.
 const test = require('node:test'), assert = require('node:assert/strict'), fs = require('node:fs'), os = require('node:os'), path = require('node:path'), { spawn } = require('node:child_process')
-const { sessionsIn, auditFiles } = require('./audit.js'), { get } = require('./stability-files.js')
+const { sessionsIn, auditFiles } = require('./audit.js'), { get } = require('./stability-files.js'), { progressOf } = require('./stability-result.js')
 
 const INPUTS = process.env.EMW_INPUTS, skip = !INPUTS && 'needs EMW_INPUTS', folder = fs.mkdtempSync(path.join(process.env.EMW_TEST_DIR || os.tmpdir(), 'long run (2) ')), RUN = path.join(__dirname, 'stability.js'), BUSY = ['time', 'unasked'], CROWDED = os.loadavg()[0] > 2 * os.availableParallelism()
 test.after(() => fs.rmSync(folder, { recursive: true, force: true, maxRetries: 5 }))
@@ -35,6 +35,7 @@ test('ended by force three times and stopped once, always while something is bei
   const five = await start([work, '--continue'], work); assert.ok([0, 1].includes(five.code), five.text); assert.deepEqual(left(work), [])
   const r = get(path.join(work, 'result.json')), v = verdicts(r), text = fs.readFileSync(path.join(work, 'result.txt'), 'utf8'); for (const id of ['crash', 'freeze', 'silent', 'twice', 'table', 'illegal', 'stale', 'records', 'recovery', 'length', 'checked']) assert.equal(v[id], 'passed', id + '\n' + text); assert.equal(v.memory, 'not tested', 'two minutes say nothing about memory')
   assert.equal(five.code, BUSY.every((id) => v[id] === 'passed') ? 0 : 1); assert.deepEqual(r.interruptions.filter((x) => /cut off|on request/.test(x.why)).map((x) => x.why), ['the test was cut off', 'the test was cut off', 'the test was stopped on request']); assert.ok(r.playedMinutes >= 2 && r.playedMinutes < 2.5)
+  assert.deepEqual(progressOf(get(path.join(work, 'plan.json')), lines(work)).torn, [], 'the computer did not begin anew, so nothing may be missing'); assert.deepEqual([r.lostHands, r.lostGames], [0, 0])
   // the history of the app, checked once more from the beginning, says the same, so nothing is missing; what was checked and had no fault is not kept a second time
   assert.deepEqual(fs.readdirSync(path.join(work, 'files')), []); const all = sessionsIn(path.join(work, 'data', 'history')); let hands = 0, decisions = 0; for (const s of all) { const a = await auditFiles(s.files); hands += a.counts.hands; decisions += a.counts.decisions } assert.deepEqual([r.hands, r.decisions], [hands, decisions]); assert.ok(hands > 20 && all.length >= 5)
   const again = await start([work, '--continue'], work); assert.equal(again.code, five.code, 'a finished run only shows its result'); assert.match(again.text, /Long run: /); assert.equal(get(path.join(work, 'state.json')).what, 'finished')

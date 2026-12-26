@@ -250,6 +250,12 @@ test('a run that was cut off: the time between does not count, and every beginni
   const asked = progressOf(plan, [...lines.slice(0, at), { t: 'stopped', at: T0 + 8e6 }, { t: 'start', at: T0 + 9e6 }]); assert.match(asked.cuts[0].why, /on request/); assert.equal(asked.cuts[0].ms, 1e6); assert.deepEqual(asked.torn, [])
 })
 
+test('a run that is stopped in the middle of a game says that this game is not checked yet, not that it has no record', () => {
+  const work = place('stopped'), name = '2026-12-26_000000_aaaaaaaa'; for (const d of ['program/service', 'data/history']) fs.mkdirSync(path.join(work, d), { recursive: true }); fs.writeFileSync(path.join(work, 'program/service/main.js'), ''); fs.writeFileSync(path.join(work, 'program/build.json'), '{"solver":{"file":"solver/mwcli"}}')
+  fs.writeFileSync(path.join(work, 'plan.json'), JSON.stringify(makePlan({ minutes: 1, app: config }))); fs.writeFileSync(path.join(work, 'journal.jsonl'), [{ t: 'start', at: T0 }, { t: 'game', at: T0 + 1, n: 0, name, saves: true }].map((l) => JSON.stringify(l) + '\n').join('')); const says = () => new Run(work, {}).result().limits.find((l) => l.id === 'checked').value
+  assert.match(says(), /, 1 without any record$/); fs.writeFileSync(path.join(work, 'data/history', name + '.jsonl'), ''); assert.match(says(), /, 1 not checked$/)
+})
+
 test('the program that gives wrong answers spoils some of them, and takes the real solver with it when it is ended', { skip: process.platform !== 'linux' && 'the Windows half was tried in Wine' }, async (t) => {
   const dir = place('liar'), pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms)); let liar; fs.mkdirSync(dir); try { liar = buildLiar(dir, false) } catch (e) { if (e instanceof NotTested) return t.skip(e.message); throw e }
   const real = liar + '-real', answer = '{"ok":true,"id":77,"build":"de035ef2115b6a7e","type":"call","amount":60,"roll":0.25}\n', script = (line) => { fs.writeFileSync(real, '#!/bin/sh\n' + line + '\n', { mode: 0o755 }) }
