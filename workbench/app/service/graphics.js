@@ -26,7 +26,7 @@ const TEXT = {
 
 // ------------------------------------------------------------------ the words for a result
 
-const USES = 'Solver study can use a graphics card for calculations on the flop and the turn between two players. The live solver and the tables never use one.'      // not "only": with three or more players it can use an NVIDIA card too, in another way that this test does not look at
+const USES = 'Solver study can use a graphics card for calculations on the flop and the turn between two players. The live solver and the tables never use one.'      // not "only": its part "Multiway" can use an NVIDIA card too, in another way that this test does not look at
 const WITHOUT = 'in Solver study choose "CPU only" under "Graphics card".', RENEW = 'install the newest driver from the maker of the card, restart the PC, then compare again.', NO_FAULT = 'this is no fault: Solver study calculates with the processor.'
 /** For every way a comparison can end: what came out, and what to do now. A speed is only told when it was measured and both came to the same result. */
 const SAYS = {
