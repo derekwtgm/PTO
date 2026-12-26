@@ -9,3 +9,9 @@ exports.probe = (lines) => {
   }
   return execFileSync(program, { input: lines.join('\n') + '\n', maxBuffer: 1 << 30, encoding: 'utf8' }).trim().split('\n')
 }
+/** One fingerprint over what all programs of solver 5.41 are made of (solver/*.hpp). A measurement names it, so that numbers of an older solver cannot get into a report. */
+exports.sourceOf = () => {
+  const { createHash } = require('node:crypto'), dir = path.join(__dirname, '../../solver'), all = createHash('sha256')
+  for (const f of fs.readdirSync(dir).filter((x) => x.endsWith('.hpp')).sort()) all.update(f + ' ' + createHash('sha256').update(fs.readFileSync(path.join(dir, f))).digest('hex') + '\n')
+  return all.digest('hex').slice(0, 16)
+}

@@ -2,175 +2,162 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>EightMax Workbench 0.37.0, milestone 6.13: progress report</title>
+<title>EightMax Workbench 0.37.0, milestone 6.14: progress report</title>
 <link rel="stylesheet" href="../manual/manual.css">
-<style>
-section { break-before: auto; margin-top: 9mm; } section:first-of-type { margin-top: 0; }
-h1 { font: 700 23pt/1.15 "Liberation Sans", Arial, sans-serif; margin-bottom: 1mm; } .sub { color: var(--muted); margin-bottom: 7mm; }
-h2 { font-size: 16pt; break-after: avoid; }
-.asked td:first-child { width: 37%; } .asked td:nth-child(2) { width: 17%; font-weight: 700; } .asked tr.head td { background: var(--panel); font-weight: 700; width: auto; }
-.done { color: #1d7a45; } .check { color: #9a6a06; } .not { color: #b0303a; }
-.tests td:first-child { width: 26%; } .tests td:nth-child(2) { width: 25%; } .tests td { padding-top: 1.3mm; padding-bottom: 1.3mm; } .note { break-before: avoid; } .play td:first-child { width: 27%; }
-.play td, .play th { text-align: right; } .play td:first-child, .play th:first-child { text-align: left; }
-.files td:first-child { width: 47%; font: 8.6pt/1.4 "Liberation Mono", monospace; overflow-wrap: anywhere; }
-tr { break-inside: avoid; } tr.head, tr:first-child, table.play tr:not(:last-child) { break-after: avoid; } p:has(+ table.play) { break-after: avoid; }      /* no heading alone at the end of a page */
-mark { background: #ffd24a; }
-</style>
+<link rel="stylesheet" href="report.css">
 </head>
 <body>
 
 <h1>Progress report</h1>
-<p class="sub">EightMax Workbench 0.37.0, milestone 6.13, with the live solver EightMax 5.40. [[date]]. Build [[build]].</p>
+<p class="sub">EightMax Workbench 0.37.0, milestone 6.14, with EightMax Solver 5.41. [[date]]. Build [[build]], solver build [[solver.build]].</p>
 
 <section>
   <h2>The result in short</h2>
   <ul>
-    <li><b>A new live solver.</b> 5.39 went all-in in nearly every hand. That was the first point on the list after 6.12. The new 5.40 has learned to play by playing [[solver.deals]] million hands against itself, works out from the actions of the others what they can hold, and plays every hand to its end before it answers. At a table of eight with 25 big blinds somebody is now all-in in [[style.0.new.allIn]] % of the hands, before it was [[style.0.old.allIn]] %.</li>
-    <li><b>You can play yourself.</b> Take a seat, play against the solver, ask it what it would do, and see after the hand how your decisions looked to it.</li>
-    <li><b>The missing kinds of game are back:</b> cash games with straddle, rake and buying in again, an own stack for each seat, own blinds, antes and prizes. You can save your choices under a name, go on with a saved tournament or cash game later, and look at every finished hand again, step by step.</li>
-    <li><b>The solver is still not proven good.</b> It clearly wins its matches against 5.39, and against simple ways to play it wins or comes out about even. But what it calculates at the table helps only against some opponents; against others it makes the solver a little worse, and in one case much worse. Section 3 has the numbers. It was not compared with strong players.</li>
-    <li><b>Still not tested on a real Windows PC.</b> I have none. The Windows files were tested in Wine, a Windows replacement on Linux. Section 5 lists what you should check, in about [[pc.minutes]] minutes.</li>
-    <li><b>Still not built, for the same reason as before:</b> reading and clicking the window of another poker program (section 6).</li>
+    <li><b>A new solver.</b> 5.41 learned for [[learned.hours]] hours by playing against itself: [[learned.decisions]] billion decisions, about [[learned.times]] times as many as 5.40. It knows stacks from 1 to 300 big blinds, more sizes, and one way to play for chips and another one for prize money.</li>
+    <li><b>How much better it is.</b> Somebody who knows the learned strategy completely and searches for its mistakes wins [[best.541]] big blinds per 100 hands against 5.41, and [[best.540]] against 5.40 (two players, 25 big blinds each). Less is better; zero would be perfect. Section 3 has the matches.</li>
+    <li><b>It adjusts to its opponents.</b> It keeps count of how everybody plays, and changes its own play only when the hands prove that somebody plays differently. You can set how sure it must be, or switch it off.</li>
+    <li><b>The study library is back</b>, larger than before: keep, import and replay hands, have your decisions judged, look at charts and at any situation, paint ranges, train, and see your progress.</li>
+    <li><b>The four-hour test with ten tables:</b> [[long.words]]</li>
+    <li><b>For the first time the app ran on real Windows</b>, on rented computers in a data centre. <b>It has still never run on your PC</b>, and never next to an NVIDIA graphics card. Section 6 says what you should check.</li>
+    <li><b>Not proven, and not claimed:</b> that the solver plays perfectly. It does not. It was not compared with strong human players.</li>
   </ul>
 </section>
 
 <section>
-  <h2>What is new, point by point</h2>
-  <p><span class="done"><b>Done</b></span>: built and tested here, in the built-in simulator. <span class="check"><b>Check on your PC</b></span>: built and tested here, but only a real Windows PC can confirm it. <span class="not"><b>Not verified</b></span> and <span class="not"><b>Not built</b></span> mean exactly that.</p>
+  <h2>Your request, point by point</h2>
+  <p><span class="done"><b>Done</b></span>: built and tested. <span class="check"><b>Partly</b></span>: works, with the limit that stands beside it. <span class="check"><b>Check on your PC</b></span>: tested on other computers, only yours can confirm it. <span class="not"><b>Not verified</b></span>, <span class="not"><b>Not built</b></span>: exactly that.</p>
   <table class="plain-table asked">
-    <tr><th>Function</th><th>State</th><th>Remarks</th></tr>
-    <tr class="head"><td colspan="3">The solver</td></tr>
-    <tr><td>Live solver 5.40 at every table</td><td class="done">Done</td><td>The old way of deciding, 5.39, can still be chosen.</td></tr>
-    <tr><td>Shows what it thinks</td><td class="done">Done</td><td>The estimate for every choice, how often it would take it, which part of all hands each opponent can still hold, and whether the situation was rare while it learned.</td></tr>
-    <tr><td>Decision time below 1,500 ms</td><td class="check">Check on your PC</td><td>10 tables on 4 processor cores. The Windows files in Wine: typical [[wine.p50]] ms, 95 of 100 below [[wine.p95]] ms, slowest [[wine.max]] ms, [[wine.late]] late answers. On Linux: [[linux.p50]], [[linux.p95]] and [[linux.max]] ms, [[linux.late]] late answers. Your PC has more of them: a Core i7 of the 13th generation for desktop PCs has 24 logical cores. How fast it really is, only the test on your PC shows.</td></tr>
-    <tr class="head"><td colspan="3">Your own seat</td></tr>
-    <tr><td>Play against the solver</td><td class="done">Done</td><td>In practice hands, tournaments and cash games, with 1 to 7 opponents, by mouse or keyboard, without a time limit. The page never receives the cards that you may not see.</td></tr>
-    <tr><td>Ask the solver, look back after the hand</td><td class="done">Done</td><td>All of this is the opinion of the solver, not the truth.</td></tr>
-    <tr class="head"><td colspan="3">Kinds of game</td></tr>
-    <tr><td>Cash games</td><td class="done">Done</td><td>With ante, straddle, rake with a limit, and buying in again.</td></tr>
-    <tr><td>Own stacks, blinds, antes, prizes</td><td class="done">Done</td><td>Blinds with up to 30 levels, up to 8 prizes.</td></tr>
-    <tr><td>Save choices under a name</td><td class="done">Done</td><td>Up to 30.</td></tr>
-    <tr><td>Go on with a tournament or cash game later</td><td class="done">Done</td><td>The last 20 games are kept, also when the PC goes off in the middle. Then up to two seconds of play can be missing. A hand that was cut off is dealt again, with the same cards.</td></tr>
-    <tr class="head"><td colspan="3">Looking back</td></tr>
-    <tr><td>Replay</td><td class="done">Done</td><td>Every hand of this and earlier sessions of 6.13, with all decisions. Hands of 6.12 and of a bot platform are listed, but lack what a replay needs.</td></tr>
-    <tr class="head"><td colspan="3">Outside the simulator</td></tr>
-    <tr><td>Bot interface (Open Poker, virtual chips) with solver 5.40</td><td class="not">Not verified</td><td>[[platform.passed]] of [[platform.total]] tests passed with a stand-in. It was never connected to the real service. When the platform does not tell the whole hand, the old 5.39 decides.</td></tr>
-  </table>
-  <h3>Your request of 22 December, as it stands now</h3>
-  <table class="plain-table asked">
-    <tr><th>Part</th><th>State</th><th>Remarks</th></tr>
-    <tr><td>1. Simple start</td><td class="check">Check on your PC</td><td>One icon, no other software, checks and repairs its files.</td></tr>
-    <tr><td>2. One dashboard</td><td class="done">Done</td><td>Whether it is simple enough only you can say.</td></tr>
-    <tr><td>3. Table recognition</td><td class="not">Not built</td><td>Section 6.</td></tr>
-    <tr><td>4. Live solver</td><td class="done">Done for the simulator</td><td>From the first to the last round of betting, with sizes, estimates and times.</td></tr>
-    <tr><td>5. Automatic execution</td><td class="done">Done for the simulator</td><td>Outside the simulator: not verified, see above. Real money stays off; there is no switch for it.</td></tr>
-    <tr><td>6. Several tables</td><td class="done">Done</td><td>1 to 10 tables. The value of your graphics card must be checked on your PC.</td></tr>
-    <tr><td>7. Tests and delivery</td><td class="done">Done</td><td>Sections 4 and 8.</td></tr>
+    <tr><th>What you asked for</th><th>State</th><th>Remarks</th></tr>
+    <tr class="head"><td colspan="3">1. Stronger against aggressive opponents</td></tr>
+    <tr><td>Better estimates of what the others hold, from their actions</td><td class="done">Done</td><td>Every action changes how likely each hand is. When the solver knows how somebody plays, it reads the actions of this player accordingly.</td></tr>
+    <tr><td>Recognize too much aggression, many all-ins, folding or calling too much, unusual bet sizes</td><td class="done">Done</td><td>The page Opponents shows it for every player. Somebody who only folds too often is noticed late, see the validation report.</td></tr>
+    <tr><td>Adjusting, with a setting for how sure it must be</td><td class="done">Done</td><td>Off, careful, normal, quick, or your own numbers.</td></tr>
+    <tr><td>Baseline strategy while little is known, no quick conclusions from few hands</td><td class="done">Done</td><td>There is a mathematical limit for false alarms, and there were fewer than it allows.</td></tr>
+    <tr><td>Better calls, folds and raises against wild players</td><td class="done">Measured</td><td>Section 3 and the comparison report.</td></tr>
+    <tr><td>Calculation worse than the learned strategy alone: find and correct</td><td class="done">Measured</td><td>Section 3 says what was found, what was changed and what is left.</td></tr>
+    <tr><td>The same question gives the same answer</td><td class="done">Done</td><td>Also between Linux and Windows. The answers of 5.40 and 5.39 are the same as in 6.13.</td></tr>
+    <tr><td>Compared with 5.39 and 5.40</td><td class="done">Done</td><td>In a report of its own.</td></tr>
+
+    <tr class="head"><td colspan="3">2. Wider and more exact strategy: before the flop</td></tr>
+    <tr><td>Stacks from 1 to more than 200 big blinds</td><td class="done">Done</td><td>1 to 300, learned at 19 depths. In between, the two nearest are mixed.</td></tr>
+    <tr><td>More sizes to open, 3-bet, 4-bet, 5-bet</td><td class="done">Done</td><td>Learned: three sizes to open, two for each of the next two raises, one after that, and all-in. At the table more sizes are valued.</td></tr>
+    <tr><td>Limped pots, squeezes, raises against limpers, defence of the blinds</td><td class="done">Done</td><td>Who has called, who has raised, how much, and who still acts are all part of the situation.</td></tr>
+    <tr><td>Different stacks, weighted ranges</td><td class="done">Done</td><td>Different stacks also in the learning. Own weights for what somebody holds: in the study library.</td></tr>
+    <tr><td>Every position checked, also the big blind</td><td class="done">Done</td><td>Tables of 2, 3, 6 and 8 players, 3 to 300 big blinds: no contradiction.</td></tr>
+
+    <tr class="head"><td colspan="3">2. After the flop</td></tr>
+    <tr><td>Bets of 20 to 200 % of the pot and all-in</td><td class="done">Done</td><td>All eleven are valued at the table where the rules allow them. Learned beforehand are a third, three quarters and one and a half of the pot, and all-in.</td></tr>
+    <tr><td>Up to six players in a pot</td><td class="check">Partly</td><td>Up to eight work. With three and more players the learned strategy is coarser, and no method can prove that it is good.</td></tr>
+    <tr><td>Check-raises, raises again, large bets, planning ahead</td><td class="done">Done</td><td>One strategy was learned over all four streets. On the river between two players the rest of the hand is solved.</td></tr>
+    <tr><td>Hand groups, boards, blockers, chances</td><td class="done">Done</td><td>Hands count with what they can still become on all boards to come. Blockers count exactly on the river, and as a group of their own while learning.</td></tr>
+    <tr><td>Fewer simplified chances</td><td class="done">Done</td><td>All-ins before the flop: exact table. River: every hand counted. In between, hands are dealt to the end.</td></tr>
+
+    <tr class="head"><td colspan="3">2. Tournaments</td></tr>
+    <tr><td>Learning for prize money</td><td class="done">Done</td><td>A strategy of its own, with random stacks and prizes from equal to steep.</td></tr>
+    <tr><td>ICM, price of risk, bubble, final table, jumps between prizes, short stacks</td><td class="done">Done</td><td>Exact at one table. Players at other tables count too. The model takes everybody for equally good and does not know that blinds will rise.</td></tr>
+    <tr><td>Prize structures and stages</td><td class="done">Done</td><td>Up to 20 places, and practice hands as at a stage of a larger tournament.</td></tr>
+    <tr><td>Ante from everybody, or from the big blind</td><td class="done">Done</td><td>Both, or none.</td></tr>
+
+    <tr class="head"><td colspan="3">2. Learning</td></tr>
+    <tr><td>Much more than 5.40, saved states, going on later</td><td class="done">Done</td><td>5.40 learned from 548 million deals, but a deal now teaches 64 hands of every player at once. So decisions are compared: 25 billion then, [[learned.decisions]] billion now.</td></tr>
+    <tr><td>Quality measured while it learned, against fixed opponents and known solutions</td><td class="done">Done</td><td>In the validation report. What got worse is told in section 3.</td></tr>
+    <tr><td>No claim of perfect play without proof</td><td class="done">Done</td><td>Nothing here or in the app claims it.</td></tr>
+
+    <tr class="head"><td colspan="3">3. Four-hour test with ten tables</td></tr>
+    <tr><td>The test, with all you listed</td><td class="done">Done</td><td>Section 4 and a report of its own. You can run the same test on your PC, and it goes on after an interruption.</td></tr>
+
+    <tr class="head"><td colspan="3">4. Study library</td></tr>
+    <tr><td>Saved hands, marks, search and filters</td><td class="done">Done</td><td>Up to 20,000 hands, marked by themselves by what happened in them.</td></tr>
+    <tr><td>Import and export</td><td class="done">Done</td><td>Text, table and the full form of the app. It reads its own text form and common hand histories in English; what it cannot read it names with the line.</td></tr>
+    <tr><td>Replay, analysis street by street</td><td class="done">Done</td><td>Table and decisions side by side.</td></tr>
+    <tr><td>Expected values, other actions, "What if"</td><td class="done">Done</td><td>Also with own sizes, chosen hands or a known way of playing for the others.</td></tr>
+    <tr><td>Mistakes, score</td><td class="done">Done</td><td>A difference that can be chance is never called a mistake.</td></tr>
+    <tr><td>Range editor, weighted squares</td><td class="done">Done</td><td>All 169 kinds of hands with weights, painted or typed.</td></tr>
+    <tr><td>Charts before the flop, any situation after it</td><td class="done">Done</td><td></td></tr>
+    <tr><td>Training, own scenarios, progress</td><td class="done">Done</td><td>21 scenarios are ready. Weak points come with "Train this".</td></tr>
+    <tr><td>Tournament and cash game</td><td class="done">Done</td><td>In all parts.</td></tr>
+    <tr><td>Saved calculations</td><td class="done">Done</td><td></td></tr>
+    <tr><td>5.39, 5.40 and 5.41 side by side</td><td class="done">Done</td><td>Each answer says which version it comes from.</td></tr>
+    <tr><td>5.41 wherever possible, older ones labelled</td><td class="done">Done</td><td>The full solution of flop and turn between two players still needs 5.39, and says so.</td></tr>
+
+    <tr class="head"><td colspan="3">Hardware, installation, older data</td></tr>
+    <tr><td>Memory and processor cores</td><td class="check">Check on your PC</td><td>All solver processes share one copy of the strategy ([[learned.megabytes]] MB). The app takes as many of them as your processor can run well.</td></tr>
+    <tr><td>Works without a graphics card; is one worth it?</td><td class="check">Check on your PC</td><td>[[gpu.words]]</td></tr>
+    <tr><td>One Setup file, no other software</td><td class="done">Done</td><td>Setup [[size.setup]], portable ZIP [[size.portable]]. Larger than 6.13 because the strategy is larger.</td></tr>
+    <tr><td>Saved games, settings, history of 6.13</td><td class="done">Done</td><td>They stay and can be used.</td></tr>
+    <tr><td>Everything that worked before</td><td class="done">Done</td><td>No function was taken out. The bot interface was not changed.</td></tr>
   </table>
 </section>
 
 <section>
-  <h2>How well does the new solver play?</h2>
-  <p><b>How often it goes all-in.</b> Practice hands in the app, four tables, the same cards for both solvers:</p>
-  <table class="plain-table play">
-    <tr><th>Players, stacks</th><th>Hands with an all-in: 5.39</th><th>5.40</th><th>A player goes all-in: 5.39</th><th>5.40</th><th>Takes part before the flop: 5.40</th></tr>
-    <tr><td>8 players, 25 BB</td><td>[[style.0.old.allIn]]&nbsp;%</td><td>[[style.0.new.allIn]]&nbsp;%</td><td>[[style.0.old.each]]&nbsp;%</td><td>[[style.0.new.each]]&nbsp;%</td><td>[[style.0.new.plays]]&nbsp;%</td></tr>
-    <tr><td>6 players, 50 BB</td><td>[[style.1.old.allIn]]&nbsp;%</td><td>[[style.1.new.allIn]]&nbsp;%</td><td>[[style.1.old.each]]&nbsp;%</td><td>[[style.1.new.each]]&nbsp;%</td><td>[[style.1.new.plays]]&nbsp;%</td></tr>
-    <tr><td>8 players, 100 BB</td><td>[[style.2.old.allIn]]&nbsp;%</td><td>[[style.2.new.allIn]]&nbsp;%</td><td>[[style.2.old.each]]&nbsp;%</td><td>[[style.2.new.each]]&nbsp;%</td><td>[[style.2.new.plays]]&nbsp;%</td></tr>
-    <tr><td>2 players, 25 BB</td><td>[[style.3.old.allIn]]&nbsp;%</td><td>[[style.3.new.allIn]]&nbsp;%</td><td>[[style.3.old.each]]&nbsp;%</td><td>[[style.3.new.each]]&nbsp;%</td><td>[[style.3.new.plays]]&nbsp;%</td></tr>
-  </table>
-  <p><b>Matches.</b> Every deal was played twice with the same cards, the second time with exchanged seats, so that luck counts less. Half of the seats were 5.40, the other half the opponent. The result is what one player with 5.40 won in 100 hands, in big blinds (BB). The number behind ± is the range of chance (95 %):</p>
-  <table class="plain-table play">
-    <tr><th>5.40 against</th><th>8 players, 25 BB</th><th>6 players, 50 or 100 BB</th><th>2 players, 25 BB</th></tr>
-    <tr><td>5.39, the solver before</td><td>[[match.0]]</td><td>[[match.1]] (50 BB)</td><td>[[match.2]]</td></tr>
-    <tr><td>a careful simple player</td><td>[[match.3]]</td><td>[[match.4]] (100 BB)</td><td>[[match.5]]</td></tr>
-    <tr><td>a player who always calls</td><td></td><td>[[match.6]] (50 BB)</td><td></td></tr>
-    <tr><td>a player who raises half of the time</td><td></td><td>[[match.7]] (50 BB)</td><td></td></tr>
-  </table>
-  <p><b>What the numbers say.</b> Against 5.39 the new solver wins clearly in all three games. Against the careful simple player it wins clearly with 25 BB; with six players and 100 BB the result is too close to chance to call it a win. The large gains against the last two players say little: any careful player wins against them.</p>
-  <p><b>What the calculation at the table adds.</b> 5.40 follows its learned strategy, and before every decision it also calculates what each choice is worth. To see whether that helps, the learned strategy also played alone, with the same cards and against the same players. The table says by how much the calculation makes 5.40 better (+) or worse (−):</p>
-  <table class="plain-table play">
-    <tr><th>Against</th><th>8 players, 25 BB</th><th>6 players, 50 or 100 BB</th><th>2 players, 25 BB</th></tr>
-    <tr><td>its own learned strategy</td><td>[[adds.learned.8]]</td><td>[[adds.learned.6]] (50 BB)</td><td>[[adds.learned.2]]</td></tr>
-    <tr><td>5.39, the solver before</td><td>[[adds.old.8]]</td><td>[[adds.old.6]] (50 BB)</td><td>[[adds.old.2]]</td></tr>
-    <tr><td>a careful simple player</td><td>[[adds.tight.8]]</td><td>[[adds.tight.6]] (100 BB)</td><td>[[adds.tight.2]]</td></tr>
-    <tr><td>a player who goes all-in with nearly every second hand</td><td>[[adds.shoves.8]]</td><td>[[adds.shoves.6]] (50 BB)</td><td>[[adds.shoves.2]]</td></tr>
-    <tr><td>a player who raises half of the time</td><td></td><td>[[adds.wild.6]] (50 BB)</td><td></td></tr>
-    <tr><td>a player who always calls</td><td></td><td>[[adds.calls.6]] (50 BB)</td><td></td></tr>
-  </table>
-  <p>The same in a tournament with 15 BB and prizes for the first three (50, 30 and 20 %). Here the numbers are percent of all prizes that a player wins more or less in 100 hands:</p>
-  <table class="plain-table play">
-    <tr><th>Against</th><th>6 players</th><th>3 players</th></tr>
-    <tr><td>its own learned strategy</td><td>[[adds.learned.6.prizes]]</td><td>[[adds.learned.3.prizes]]</td></tr>
-    <tr><td>5.39, the solver before</td><td>[[adds.old.6.prizes]]</td><td></td></tr>
-    <tr><td>a careful simple player</td><td>[[adds.tight.6.prizes]]</td><td></td></tr>
-    <tr><td>a player who goes all-in with nearly every second hand</td><td>[[adds.shoves.6.prizes]]</td><td>[[adds.shoves.3.prizes]]</td></tr>
-    <tr><td>a player who raises half of the time</td><td>[[adds.wild.6.prizes]]</td><td></td></tr>
-  </table>
-  <p>So the calculation helps clearly against players who play like 5.40 itself. With prizes it also helps against 5.39 and, with three players, against the one who goes all-in so often. Against the careful player it makes 5.40 a little worse when only two play, and without prizes also against the player who goes all-in so often when six or eight play. With prizes, against the player who raises half of the time, it makes 5.40 much worse: it still wins a lot there, but clearly less than its learned strategy alone. The other differences are too close to chance. The reason is always the same: the estimates expect that the others play like 5.40 itself. That is why a solver that adjusts to the others is the next development priority (section 7).</p>
-  <p><b>Correction of the first files.</b> The first files of this milestone, which I sent you some hours earlier (build 51bf2064eec479cd), followed these estimates almost blindly. The estimates expect that everybody plays like 5.40 itself. So that build was strong against itself, but against others it played worse than its learned strategy alone, for example against 5.39 with six players. I found this in the last matches and corrected it: before the flop the learned strategy now counts more than the estimates. I chose the new setting by comparisons with the same kinds of players, so against other players the numbers can be a little less good. The first files also valued chips wrongly in tournaments with several prizes, when few players were left, and after the flop they called too often when a player with more chips went all-in: with 20 BB they called 24 % of the all-ins of a player with 100 BB, but 16 % of those of a player with 20 BB. <b>Please use only the new files.</b> The page Help shows the build: it must be [[build]].</p>
-  <p><b>What this does not show:</b> how it does against strong players. I have none here, and no exact solution for these games exists that I could compare with. For one small game the exact solution is known (two players, 11 BB, all-in or fold). The way of learning found it: [[known.text]].</p>
-  <p><b>What it leaves out:</b> it puts similar situations and similar hands together, knows only a few bet sizes of its own, and expects everybody else to play as it does. With prize money at stake it plays more carefully, but it expects the others to go on playing for chips, because that is what it learned.</p>
+  <h2>How well does the solver play?</h2>
+  <p>[[best.words]] That number is a lower limit: a longer search finds more. It is about the learned strategy alone, without what is calculated at the table.</p>
+  <p><b>Matches.</b> Every deal was played twice with the same cards, the second time with the seats exchanged.</p>
+  [[table.short]]
+  <p>Big blinds per 100 hands that the first one wins from the second one. The number after ± is the range of chance (95 %); in tables with prizes it is percent of the prize money:</p>
+  [[table.versions]]
+  <p>[[compare.words]] [[reference.words]]</p>
+  <p><b>What the calculation and the adjusting bring.</b> [[layers.words]]</p>
+  <p><b>What got worse.</b></p>
+  [[table.worse]]
+  <p><b>How it plays.</b> Practice hands in the app, four tables, the same cards for all three versions:</p>
+  [[table.plays]]
+  <p><b>What this does not show:</b> how it does against strong players. I have none here. The opponents in these matches are the older versions and simple programs with a fixed style.</p>
+</section>
+
+<section>
+  <h2>The four-hour test</h2>
+  [[table.long]]
+  <p>[[long.words]]</p>
+  [[table.limits]]
+  <p>"Native Windows" is a real Windows on a rented computer in a data centre, with four processor cores and without a graphics card. "Wine" is a replacement for Windows on Linux. The stability report has all numbers, also for memory, processor and every disturbance.</p>
 </section>
 
 <section>
   <h2>What was tested, and how</h2>
-  <table class="plain-table tests">
-    <tr><th>Test</th><th>Result</th><th>Where</th></tr>
-    <tr><td>Live solver: rules, a game with a known solution, clear situations</td><td>[[solver.passed]] of [[solver.total]]</td><td>Linux</td></tr>
-    <tr><td>Decisions, tables, own seat, session, history, solver connection</td><td>[[core.passed]] of [[core.total]]</td><td>Linux. A few of these tests use the real solver, the others a stand-in for it or none.</td></tr>
-    <tr><td>Faults built into the core on purpose</td><td>[[faults.noticed]] of [[faults.total]] noticed</td><td>Linux</td></tr>
-    <tr><td>Service, saved games, replay, self-checks, settings, security of the connection</td><td>[[service.passed]] of [[service.total]]</td><td>Linux</td></tr>
-    <tr><td>Every page of the dashboard</td><td>[[dashboard.passed]] of [[dashboard.total]]</td><td>Linux, real browser, most with a stand-in for the service</td></tr>
-    <tr><td>Dashboard with mouse and keyboard</td><td>[[browser.passed]] of [[browser.total]]</td><td>Linux, real browser, service and solver</td></tr>
-    <tr><td>Start program (launcher)</td><td>[[launcher.passed]] of [[launcher.total]]</td><td>Wine</td></tr>
-    <tr><td>Setup, update, uninstall, portable ZIP</td><td>[[package.passed]] of [[package.total]]</td><td>Wine and Linux</td></tr>
-    <tr><td>Whole package from Setup to uninstall</td><td>[[windows.passed]] of [[windows.total]] parts</td><td>Wine</td></tr>
-    <tr><td>Bot interface with a stand-in for the platform</td><td>[[platform.passed]] of [[platform.total]]</td><td>Linux. <b>Not the real service.</b></td></tr>
-    <tr><td>Tests of version 6.6 (regression)</td><td>[[regression.text]]</td><td>Linux. The old tests ran in the old program, with the eight rule files of the new app in place of its own. Every test ended the same way as with the old files. The skipped tests need things that were missing here.</td></tr>
-    <tr><td>Long run, [[linux.tables]] tables, [[linux.minutes]] minutes, all kinds of game</td><td>[[linux.decisions]] decisions, [[linux.problems]] problems, [[linux.late]] late answers</td><td>Linux. With pauses, stops, saved games that went on, and a program that played the own seat.</td></tr>
-    <tr><td>Long run, [[wine.tables]] tables, [[wine.minutes]] minutes</td><td>[[wine.decisions]] decisions, [[wine.late]] late answers. [[wine.passed]] of [[wine.total]] parts from Setup to uninstall passed</td><td>Wine</td></tr>
-  </table>
-  <p>An answer is late after 1.5 seconds. It is never played: it is thrown away and the question is asked again.</p>
-  <p><b>What failed at first.</b> The evidence ZIP holds only the last run of each test, so here are the runs before it. Of the 74 tests of the start program 15 failed: one because the start program still carried the version number of 6.12, a real mistake, and 14 because they did not yet know the new data file of the solver; the same was wrong in one test of the package. One test of the dashboard did not wait long enough. Of 114 faults built in on purpose 4 were not noticed at first: for two there was no test, now there is one; for one I had started the wrong tests; and one was no fault, because it changed nothing. All this was corrected, the app was built again, and the tests were repeated. Three more tests failed only while many ran at the same time: ten tables that were not all open after 20 seconds (twice), one start of the start program in Wine, and one test of the saved games. The last one was a mistake in the test: it counted the files while the app was just writing one. It is corrected. Behind the other two I found no fault, and both tests passed on the final build.</p>
-  <p><b>Three reviews.</b> The reviewers were AI agents that had not written these parts. In the first review four of them looked for faults in the program, in the solver, on every page and in the texts. They proved each one and corrected it, with a test wherever one was possible. They reported 26 faults, 4 of them important: the new solver could not be built for Windows; it answered a large raise before the flop with all-in, whatever it held; a key pressed in the moment in which your next turn appeared acted on that turn; and a typed comma was dropped, so that 7,5 became 75. One weakness they only reported: too many all-ins with few chips against a raise to 4 or 5 BB. I corrected it afterwards, together with two more faults of the solver that I found while I looked at hands: the same happened against a raise to 3 BB, and a free check could look worse than folding.</p>
-  <p>In the second review three of them looked at everything I had changed since then. They reported 16 faults. The important ones: in tournaments with several prizes the solver valued a chip much too high when few players were left; my own comparisons with prize money were wrong, because every player got the value of the first one; and "Close decision" also appeared where the best choice was clear. The others were smaller: a table with a straddle as large as the blinds got no answer from the solver, and some sentences in the app and the manual were not exact. All of it is corrected, with tests for the solver and the app.</p>
-  <p>In the third review two of them looked at these corrections, at the solver and at the words about it. They reported 18 faults, 3 of them important. The most important one: when a player with more chips went all-in after the flop, the solver counted chips that nobody could win, so the call looked cheap. With 20 BB it called 35 % of the all-ins of a player with 100 BB, but only 18 % of those of a player with 20 BB. Now it is 18 % in both cases. The other two: the look back said that your all-in is none of the solver's choices when you had more chips than your opponents, and the help explained wrongly what "about 21% of all hands" means. All of it is corrected, and the new tests notice each fault of the solver when I put it back. The reviewer checked the correction of the most important fault. The last small corrections after that were checked only by tests.</p>
-  <p><b>Not tested at all:</b> a real Windows PC, Microsoft Defender, SmartScreen, Edge, an NVIDIA card, a 4K display, and the live service of Open Poker.</p>
+  [[table.tests]]
+  <p>"Windows" means a real Windows (Server 2025) on a rented computer. "Wine" means the Windows files on Linux with a replacement for Windows. "Linux" means the same program, built for Linux. An answer is late after 1.5 seconds; it is never played, the question is asked again.</p>
+  <h3>Failed tests</h3>
+  [[table.open]]
 </section>
 
 <section>
   <h2>What to test on your PC</h2>
   <ol class="steps">
-    <li><b>Install.</b> Run the Setup program. If 6.12 or the first files of 6.13 are installed, they are replaced; your history and your settings stay. If Edge says that the file "isn't commonly downloaded", choose Keep. If Windows shows "Windows protected your PC", choose More info, then Run anyway.</li>
-    <li><b>Watch.</b> Choose 2 tables, press Start, watch some hands. Try Pause, Resume, Stop and the Emergency stop, also with Ctrl + Alt + F12 while another window is in front. After an emergency stop, press Reset.</li>
-    <li><b>Play yourself.</b> Switch on "I want to play myself", play about ten hands, and ask once what the solver would do. Then press Stop. With a tournament or a cash game, try Continue under "Saved games".</li>
-    <li><b>Measure.</b> Open Check &amp; repair, start "Quick test" ([[pc.quick]] minutes), or "Long test" ([[pc.long]] minutes) if you can leave the PC alone for a while. Keep the dashboard open. When the test is finished, press <b>Save results file</b> before you close the app; after a restart the button is gone.</li>
-    <li><b>Look at the graphics card.</b> Does the page Performance show a value for your RTX 4060 Ti?</li>
+    <li><b>Install.</b> Run the Setup program. An older version is replaced; your history, saved games and settings stay. If Edge says that the file "isn't commonly downloaded", choose Keep. If Windows shows "Windows protected your PC", choose More info, then Run anyway.</li>
+    <li><b>Watch and stop.</b> Choose 2 tables, press Start, watch some hands. Try Pause, Resume, Stop and the Emergency stop, also with Ctrl + Alt + F12 while another window is in front.</li>
+    <li><b>Give the solver an odd opponent.</b> Under "Who sits where" choose "calls everything" for one seat, play for a few minutes, then look at the page Opponents: does it say so?</li>
+    <li><b>Study.</b> Play ten hands yourself, keep one in the study library, have it reviewed, and answer five questions of a training.</li>
+    <li><b>Graphics card.</b> Does the page Performance show a value for your RTX 4060 Ti? On Check &amp; repair press "Compare graphics card and processor".</li>
+    <li><b>Measure.</b> On Check &amp; repair start "Test this PC": the quick test (about 2 minutes), and when you do not need the PC, the longest one (a little more than 4 hours). Then press <b>Save results file</b>.</li>
     <li><b>Watch Windows Security.</b> If it removes a file, the app tells you what to do. Please write down the name of the file and of the threat.</li>
   </ol>
-  <div class="note"><p><b>Please send back:</b> the file that <b>Save results file</b> makes, the files that <b>Open log folder</b> shows, and a few words about what you saw. Which buttons or words were unclear? The files contain no passwords and not your Windows user name.</p></div>
+  <div class="note"><p><b>Please send back:</b> the results file, the files that <b>Open log folder</b> shows, and a few words about what you saw. Which buttons or words were unclear? The files contain no passwords and not your Windows user name.</p></div>
 </section>
 
 <section>
   <h2>Remaining limits</h2>
   <ul>
-    <li><b>The solver</b> is measured, not proven: see section 3.</li>
-    <li><b>Reading and clicking other windows is not built.</b> A program that reads any poker window you select, asks a solver and clicks the answer is a poker bot. It cannot tell whether that window shows play money or real money, whether bots are allowed there, or whether people sit at the other seats. That would harm other players, so I did not build it, also not in parts. In its place there are the simulator, now also with a seat for you, and the connection to a platform that offers an official interface for bots. If you run a test environment of your own, give it a documented interface and send me its description: that is faster, never misreads a card, and can confirm every action.</li>
-    <li><b>Not taken over from older versions:</b> blind levels by the clock, breaks, a straddle of more than two big blinds, buying in by hand, and players who come, leave or sit out in a cash game (6.6), the card groups that you could give to each opponent and the switch for whether opponents may fold after a raise (6.9, 6.10; the new solver works these things out by itself), and the study library, training kits and similar tools. They are still in your old folders, which the new app does not touch.</li>
-    <li><b>Not signed.</b> A certificate costs money and carries your name. Without one, Windows warns at the first start, and Defender can take a file for a threat, as it did with 5.22 and 5.23. If "Smart App Control" of Windows 11 is switched on, it blocks the app completely.</li>
-    <li><b>The source of this version is public</b> since 25 December 2026, as you asked: GitHub repository PTO, branch claude/eloquent-mendel-0yv73h, folder workbench. The strategy that the solver has learned (live540.dat) is not there; it is in the portable ZIP.</li>
-    <li><b>Version 6.11 "Window Preview"</b> has not reached me. The app builds on 6.6, 6.10 and 6.12.</li>
+    <li><b>The solver</b> is measured, not proven. It puts similar hands and situations together, and that alone leaves mistakes that more learning does not remove. With three and more players nobody has a proof.</li>
+    <li><b>Never tested on your PC:</b> Windows 11, the SmartScreen message, the RTX 4060 Ti, a 4K display, 24 processor cores.</li>
+    <li><b>The bot interface</b> (Open Poker, virtual chips) was never connected to the real service. [[platform.words]]</li>
+    <li><b>Reading and clicking other windows is not built.</b> A program that reads any poker window, asks a solver and clicks the answer is a poker bot. It cannot tell whether people sit at the other seats or whether real money is at stake. In its place there are the simulator and the interface to a platform that offers one for bots.</li>
+    <li><b>Full solutions of flop and turn</b> between two players still come from 5.39.</li>
+    <li><b>Not taken over from older versions:</b> blind levels by the clock, breaks, a straddle of more than two big blinds, buying in by hand, and players who come, leave or sit out in a cash game.</li>
+    <li><b>Not signed.</b> A certificate costs money and carries your name. Without one, Windows warns at the first start, and "Smart App Control" of Windows 11, when it is switched on, blocks the app.</li>
+    <li><b>The source is public</b>, as you asked: GitHub repository PTO, branch claude/eloquent-mendel-0yv73h, folder workbench, with the learned strategy in parts. The finished Setup and ZIP are not published there.</li>
   </ul>
 </section>
 
 <section>
-  <h2>What should come next</h2>
+  <h2>What should come next: milestone 6.15</h2>
   <ol class="steps">
-    <li><b>Confirm this version on your PC</b> with the steps above, and correct what they show. Nothing else should come first.</li>
-    <li><b>Then the next development priority: a solver that adjusts to the others.</b> It must notice when somebody goes all-in far more often than it would itself, and the calculation at the table must never be worse than the learned strategy alone. After that: learning for prize money, because so far it has learned only to play for chips; more kinds of situations (it now treats many sizes of a first raise alike), more bet sizes, and finer groups of hands.</li>
+    <li><b>Confirm 6.14 on your PC</b> with the steps above and correct what they show. Nothing else should come first.</li>
+    <li><b>Flop and turn between two players solved at the table</b>, as the river is now. That is where the learned strategy is coarsest compared with what your PC could calculate, and it would replace the last work of 5.39.</li>
+    <li><b>Let it learn on.</b> The saved states go on where they ended. The validation report shows where more learning still helped.</li>
+    <li><b>Finer pots with three and more players</b>, and who raised before the flop kept apart on turn and river.</li>
     <li><b>Verify the bot interface</b> with a key of your own from Open Poker, one table, watched. Only then can the label "not verified" go.</li>
-    <li><b>After that, what you miss most</b> from the older versions, for example the study library.</li>
   </ol>
 </section>
 
@@ -178,15 +165,18 @@ mark { background: #ffd24a; }
   <h2>The files</h2>
   <table class="plain-table files">
     <tr><th>File</th><th>What it is for</th></tr>
-    <tr><td>EightMax-Workbench-0.37.0-M6.13-READ-ME-FIRST.txt</td><td>How to start, on one page.</td></tr>
-    <tr><td>EightMax-Workbench-0.37.0-M6.13-Setup.exe</td><td><b>Start here.</b> Installs the app, or updates 6.12 and the first files of 6.13.</td></tr>
-    <tr><td>EightMax-Workbench-0.37.0-M6.13-portable.zip</td><td>The same app without installation.</td></tr>
-    <tr><td>EightMax-Workbench-0.37.0-M6.13-User-Manual.pdf</td><td>The manual, [[manual.pages]] pages. Also inside the app.</td></tr>
-    <tr><td>EightMax-Workbench-0.37.0-M6.13-source.zip</td><td>Source and build instructions of the app.</td></tr>
-    <tr><td>EightMax-solver-5.40-source.zip</td><td>Source of the live solver 5.40 and of 5.39, with everything needed to learn the strategy again.</td></tr>
-    <tr><td>EightMax-Workbench-0.37.0-M6.13-evidence.zip</td><td>The results of the last run of every test.</td></tr>
-    <tr><td>EightMax-Workbench-0.37.0-M6.13-Progress-Report.pdf</td><td>This report.</td></tr>
-    <tr><td>BUILD-IDENTITY.json</td><td>Versions, tools, and size and fingerprint of the program files and of the files that the build makes.</td></tr>
+    <tr><td>EightMax-Workbench-0.37.0-M6.14-READ-ME-FIRST.txt</td><td>How to start, on one page.</td></tr>
+    <tr><td>EightMax-Workbench-0.37.0-M6.14-Setup.exe</td><td><b>Start here.</b> Installs the app or updates an older version.</td></tr>
+    <tr><td>EightMax-Workbench-0.37.0-M6.14-portable.zip</td><td>The same app without installation. Holds the learned strategy files.</td></tr>
+    <tr><td>EightMax-Workbench-0.37.0-M6.14-User-Manual.pdf</td><td>The manual, [[manual.pages]] pages. Also inside the app.</td></tr>
+    <tr><td>EightMax-Workbench-0.37.0-M6.14-Progress-Report.pdf</td><td>This report.</td></tr>
+    <tr><td>EightMax-Workbench-0.37.0-M6.14-Stability-Report.pdf</td><td>The four-hour test.</td></tr>
+    <tr><td>EightMax-Solver-5.41-Validation.pdf</td><td>The mathematical checks.</td></tr>
+    <tr><td>EightMax-Solver-5.39-5.40-5.41-Comparison.pdf</td><td>The three versions compared.</td></tr>
+    <tr><td>EightMax-Workbench-0.37.0-M6.14-source.zip</td><td>Source and build instructions of the app.</td></tr>
+    <tr><td>EightMax-solver-5.41-source.zip</td><td>Source of all three solvers, with everything needed to learn the strategy again.</td></tr>
+    <tr><td>EightMax-Workbench-0.37.0-M6.14-evidence.zip</td><td>The recorded results of the tests, for checking.</td></tr>
+    <tr><td>BUILD-IDENTITY.json</td><td>Versions, tools, and size and fingerprint of the files.</td></tr>
     <tr><td>SHA256SUMS.txt</td><td>Fingerprints of all these files, for comparing a download.</td></tr>
   </table>
 </section>
