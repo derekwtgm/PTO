@@ -27,7 +27,7 @@ class Quiet extends EventEmitter {
     const r = l.canRaise && h % 100 < 18 ? choose({ wire, version }, 'raise', [least, Math.min(l.maxRaiseTo, least + q.bb), Math.min(l.maxRaiseTo, 3 * least), l.maxRaiseTo][(h >>> 8) % (h % 100 < 3 ? 4 : 3)]) : choose({ wire, version }, l.canCheck ? 'check' : h % 100 < 45 ? 'fold' : 'call')
     const mine = r.choices.at(-1), others = r.choices.slice(0, -1); Object.assign(mine, { value: of(1) % 900, share: 1000 }); others.forEach((c, i) => { if (c.type !== 'fold') c.value = of(i + 2) % 900 })
     if (this.mind > 1 && q.roll < 1000 - 3 * others.length) { mine.share -= 3 * others.length; for (const c of others) c.share = 3 }
-    if (version === '5.41') r.choices.forEach((c, i) => Object.assign(c, { se: of(40 + i) % 50, learned: of(70 + i) % 900 }))
+    if (version === '5.41') r.choices.forEach((c, i) => Object.assign(c, { se: of(40 + i) % 50, noise: of(80 + i) % 50, learned: of(70 + i) % 900 }))
     const thought = version === '5.41' ? { samples: r.method === 'played' ? 1024 << of(20) % 5 : r.samples, unknown: of(23) % 1000 / 1000, adapted: r.adapted.filter((seat) => of(60 + seat) % 2) } : { samples: others.length ? [4096, 16384][of(20) % 2] : 0, extended: others.length > 0 && of(20) % 2 === 1, close: others.length > 0 && of(20) % 4 === 3 }
     return { ...r, choices: [mine, ...others], ...thought, learned: of(21) % 3 > 0, se: of(22) % 50, ms: this.mind * 7, assumed: r.assumed.map((x, i) => x < 0 ? x : of(30 + i) % 1001) }
   }
@@ -70,8 +70,8 @@ const searched = { views: 0, hidden: 0, shown: 0 }
 function look(v, t, game, history) {
   const text = JSON.stringify(v), { players } = game.t, watching = !players[0].cards.length; searched.views++
   // help and review are about the user's own seat: there it is told how much was calculated and what the solver has learned about it, and nothing else
-  const own = (x) => x && { ...x, learned: undefined, samples: undefined, exact: undefined, choices: x.choices?.map((c) => ({ ...c, learned: undefined, se: undefined })) }, rest = JSON.stringify({ ...v, tables: v.tables.map((x) => ({ ...x, turn: x.turn && { ...x.turn, hint: own(x.turn.hint) }, review: x.review && x.review.map(own) })) })
-  assert.equal(t.decision, null); assert.ok(!/"(assumed|samples|solverMs|waitMs|value|learned|exact|close|se|utility|deck|rng)":/.test(rest), rest)
+  const own = (x) => x && { ...x, learned: undefined, samples: undefined, exact: undefined, noise: undefined, choices: x.choices?.map((c) => ({ ...c, learned: undefined, se: undefined, noise: undefined })) }, rest = JSON.stringify({ ...v, tables: v.tables.map((x) => ({ ...x, turn: x.turn && { ...x.turn, hint: own(x.turn.hint) }, review: x.review && x.review.map(own) })) })
+  assert.equal(t.decision, null); assert.ok(!/"(assumed|samples|solverMs|waitMs|value|learned|exact|close|se|noise|utility|deck|rng)":/.test(rest), rest)
   players.forEach(({ cards: [a, b], folded }, i) => {
     if (i === 0 || a === undefined) return
     const pair = text.includes('[' + a + ',' + b + ']') || text.includes('[' + b + ',' + a + ']'), open = watching || (t.result?.showdown === true && !folded)

@@ -61,7 +61,7 @@ Styles: 0 the learned strategy without calculation, 1 calls everything, 2 tight,
 
 - `type`: `fold`, `check`, `call`, `raise` (a bet is a raise too). `amount` of a raise = the whole bet of the round, else 0.
 - `choices`: 1 to 24, every legal choice at most once, in no special order (first the learned ones, then other sizes, then those of `also`, marked `"also":true`, share 0).
-  `value`: chips more than after folding now, or the expected prize in the unit of `prizes`. `se`: standard error of the value (0: exact or solved). `noise`: standard error of the distance to the best choice (0 for the best one itself);
+  `value`: chips more than after folding now, or the expected prize in the unit of `prizes`. `se`: standard error of the value (0: exact or solved). `noise`: standard error of the distance to the best choice that is not from `also` (0 for the best one itself);
   in a solved river it is one and a half times what this distance still changed in the second half of the rounds, or what the distances of all hands changed on average, if that is more. `share` per mille, the sum is 1000; the chosen action is the one
   that `roll` picks when the shares are added up in the order of the list. `learned`: share of the learned strategy alone, per mille (0 for sizes it does not know).
 - `method`: `learned` only one choice was possible, nothing was calculated; `exact` the value is exact for the assumed hands (a call that ends the betting);
@@ -131,7 +131,7 @@ A missing field gets its default, so saved games of 6.13 stay the same game (`ad
 
 ### 2.4 Records
 
-A decision record gets `mode` (`5.41`), `method`, `gap`, `adapted`, `risk` (only with prizes), and for a practice opponent `style`. The choices keep their form and get `learned` and `se`. Old fields stay; old records stay readable.
+A decision record gets `mode` (`5.41`), `method`, `gap`, `adapted`, `risk` (only with prizes), and for a practice opponent `style`. The choices keep their form and get `learned`, `se` and `noise`; a decision of the user also gets `noise`, how unsure its `loss` is. Old fields stay; old records stay readable.
 
 ### 2.5 Two lanes for the solver
 

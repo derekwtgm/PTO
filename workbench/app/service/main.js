@@ -209,7 +209,7 @@ async function run(o) {
     'POST /api/session/stop': () => session.stop(),
     'POST /api/session/emergency': () => halt('dashboard'),
     'POST /api/session/reset': () => session.reset(),
-    'POST /api/session/speed': ({ speed }) => { session.setSpeed(speed); settings.update({ last: { ...settings.view().last, speed } }) },
+    'POST /api/session/speed': ({ speed }) => { session.setSpeed(speed); settings.update({ speed }) },
     'POST /api/table/hold': ({ table }) => session.hold(table),
     'POST /api/table/release': ({ table }) => session.release(table),
     'POST /api/table/act': ({ type, amount = 0, ...at }) => {

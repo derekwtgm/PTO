@@ -277,6 +277,7 @@ export function createRepair({ tell, online }) {
       show($('pc-running'), running); show($('pc-cancel'), running); put($('pc-cancel').querySelector('.say'), hours ? 'Interrupt the test' : 'Cancel the test'); show($('pc-quick'), !running); show($('pc-long'), !running); show($('pc-hours'), !running && !kept)
       for (const id of ['pc-quick', 'pc-long', 'pc-hours', 'pc-go-on']) able($(id), online() && !playing && !comparing)
       able($('pc-cancel'), online()); able($('pc-end'), online()); show($('pc-kept'), !!kept); if (kept) { put($('pc-kept-text'), str(kept.text)); show($('pc-go-on'), kept.canGoOn === true) }
+      show($('pc-end'), kept?.canEnd !== false)      // false while its file cannot be opened
       if (running) { put($('pc-text'), str(c.text, 'The test is running') + '.'.repeat(/[.!]$/.test(str(c.text)) ? 0 : 1)); $('pc-progress').value = Math.round((num(c.progress) || 0) * 100); put($('pc-stay'), hours ? 'Keep this window open. If you close it, the test stops' + programCloses(state) + '. What was measured is kept, and the test can go on later.' : 'Keep this window open until the test is finished. If you close it, the test ends' + programCloses(state) + '.') }
       const done = c.state === 'done' && c.result
       show(result, c.state === 'done' || c.state === 'cancelled'); show($('pc-save'), !!done); const hint = running ? '' : playing ? 'Press Stop first. The test needs the whole PC.' : comparing ? 'Graphics card and processor are being compared. The test can start after that.' : c.state === 'idle' ? str(c.text) : ''

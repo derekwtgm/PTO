@@ -124,8 +124,9 @@ function brain(question) {
   let left = q.roll; const taken = share.findIndex((x) => (left -= x) < 0)
   if (newest) {
     const two = q.rows.filter((r) => !r[3]).length === 2, method = choices.length < 2 ? 'learned' : two && !q.minimum && call > 0 && q.board.length < 5 ? 'exact' : two && q.board.length === 5 ? 'solved' : 'played', played = method === 'played'
+    const list = choices.map(([type, amount], i) => ({ type, amount, value: type === 'fold' ? 0 : pick('value' + i, 1000) / 10 - 40, se: played && type !== 'fold' ? 0.5 : 0, share: share[i], learned: type === 'raise' ? pick('learned' + i, 200) : 400 })), top = list.reduce((a, x) => x.value > a.value ? x : a)
     return { ...reply, mode: '5.41', type: choices[taken][0], amount: choices[taken][1], roll: q.roll, method, samples: played ? 1024 * 2 ** (h % 5) : method === 'solved' ? 120 : 0, se: played ? 0.5 : 0, gap: method === 'solved' ? 0.0026 : 0, learned: h % 11 > 0, unknown: 0.125, adapted: [],
-      choices: choices.map(([type, amount], i) => ({ type, amount, value: type === 'fold' ? 0 : pick('value' + i, 1000) / 10 - 40, se: played && type !== 'fold' ? 0.5 : 0, share: share[i], learned: type === 'raise' ? pick('learned' + i, 200) : 400 })), assumed: q.rows.map((r, i) => r[3] || i === q.seat ? -1 : pick('hands' + i, 1001)) }
+      choices: list.map((x) => ({ ...x, noise: played && x !== top ? 0.2 : 0 })), assumed: q.rows.map((r, i) => r[3] || i === q.seat ? -1 : pick('hands' + i, 1001)) }
   }
   return { ...reply, mode: '5.40', type: choices[taken][0], amount: choices[taken][1], roll: q.roll, samples: choices.length < 2 ? 0 : extended ? 16384 : 4096, extended, close: extended && h % 3 > 0, learned: h % 11 > 0,
     choices: choices.map(([type, amount], i) => ({ type, amount, value: type === 'fold' ? 0 : pick('value' + i, 1000) / 10 - 40, share: share[i] })), assumed: q.rows.map((r, i) => r[3] || i === q.seat ? -1 : pick('hands' + i, 1001)) }
@@ -134,7 +135,7 @@ function brain(question) {
 /** An answer of the solver with exactly this action: the best one for 5.39, and for the others the one that every roll picks. */
 const answer = (type, amount = 0) => (good) => {
   if (good.mode === '5.41') {
-    const choices = [...good.choices.filter((c) => c.type !== type || c.amount !== amount).map((c, i) => ({ ...c, value: -i, share: 0 })), { type, amount, value: 10, se: 0.5, share: 1000, learned: 400 }]
+    const choices = [...good.choices.filter((c) => c.type !== type || c.amount !== amount).map((c, i) => ({ ...c, value: -i, noise: 0.2, share: 0 })), { type, amount, value: 10, se: 0.5, noise: 0, share: 1000, learned: 400 }]
     return { ...good, type, amount, choices, gap: 0, ...(choices.length < 2 ? { method: 'learned', samples: 0 } : { method: 'played', samples: 1024 }) }
   }
   const fresh = good.mode === '5.40', choices = good.choices.filter((c) => c.type !== type || c.amount !== amount).map((c, i) => ({ ...c, value: -i, ...(fresh ? { share: 0 } : {}) }))

@@ -188,12 +188,14 @@ function brain541(wire) {
   if (l.canRaise) { const least = Math.min(l.minRaiseTo, l.maxRaiseTo), sizes = 1 + h % 10, step = (cap - least) / (2 * sizes); for (const to of new Set([least, cap, ...Array.from({ length: q.style === null ? 2 * sizes : 1 }, (_, i) => Math.round(least + i * step))])) choices.push({ type: 'raise', amount: to }) }
   const parts = choices.map((x, i) => ({ fold: 28, check: 60, call: 45 })[x.type] ?? (i < 6 ? h >>> 4 * i & 15 : 0)), all = parts.reduce((a, b) => a + b), shares = parts.map((x) => Math.floor(x * 1000 / all))
   shares[0] += 1000 - shares.reduce((a, b) => a + b)
-  const own = choices.map((x, i) => ({ ...x, value: q.style !== null || x.type === 'fold' ? 0 : value(x.type + x.amount), se: 0, share: shares[i], learned: q.style !== null ? shares[i] : i < 6 ? (hash(h + 'l' + i) % 160) : 0 })), list = q.style === null ? own : own.filter((x) => x.share)
+  const own = choices.map((x, i) => ({ ...x, value: q.style !== null || x.type === 'fold' ? 0 : value(x.type + x.amount), se: 0, noise: 0, share: shares[i], learned: q.style !== null ? shares[i] : i < 6 ? (hash(h + 'l' + i) % 160) : 0 })), list = q.style === null ? own : own.filter((x) => x.share)
   let left = q.roll; const chosen = list.find((x) => (left -= x.share) < 0), extra = q.also === 1 ? { type: 'call', amount: 0 } : { type: 'raise', amount: q.also }
-  if (q.also && !list.some((x) => x.type === extra.type && x.amount === extra.amount)) list.push({ ...extra, value: value(extra.type + extra.amount), se: 0, share: 0, learned: 0, also: true })
+  if (q.also && !list.some((x) => x.type === extra.type && x.amount === extra.amount)) list.push({ ...extra, value: value(extra.type + extra.amount), se: 0, noise: 0, share: 0, learned: 0, also: true })
   const method = q.style !== null ? 'style' : list.length === 1 ? 'learned' : two && !l.canRaise && !l.canCheck && q.street !== 'river' ? 'exact' : two && q.street === 'river' ? 'solved' : 'played'
   const samples = method === 'played' ? 1024 * 2 ** (h % 5) * [0.25, 0.5, 1, 4, 16][q.effort] : method === 'solved' ? 60 + h % 100 : 0
-  if (method === 'played') for (const x of list) x.se = x.type === 'fold' && !q.prizes.length ? 0 : 3.5
+  // noise: how unsure the difference to its own best choice is, far less than the errors of the two values say
+  const top = own.reduce((a, x) => x.value > a.value ? x : a)
+  if (method === 'played') list.forEach((x, i) => { x.se = x.type === 'fold' && !q.prizes.length ? 0 : 3.5; x.noise = x === top ? 0 : 1.25 + i / 8 })
   return { build: BUILD, mode: '5.41', id: q.id, type: chosen.type, amount: chosen.amount, roll: q.roll, method, samples, se: list.find((x) => x.type === chosen.type && x.amount === chosen.amount).se, gap: method === 'solved' ? (h % 9 - 1) / 1e5 : 0, ms: 12.5, learned: q.style !== null || h % 5 > 0, unknown: 0.125,
     utility: q.prizes.length ? 'ICM' : 'chips', ...(q.prizes.length ? { risk: q.style === null ? 1.25 : 1 } : {}), choices: list,
     assumed: q.rows.map((r, i) => r[3] || i === q.seat || q.style !== null ? -1 : q.steps.length ? hash(h + ' ' + i) % 1001 : 1000), adapted: q.style === null ? counted(q).map(([seat]) => Number(seat)) : [] }

@@ -1,7 +1,7 @@
 'use strict'
 // The user plays seat 1 (SPEC.md 4.6): waiting for the user, actions, help from the solver, and the review of the user's decisions.
 const test = require('node:test'), assert = require('node:assert/strict')
-const { GameTable } = require('../../app/service/table.js')
+const { GameTable } = require('../../app/service/table.js'), { shown } = require('../../app/service/decision.js'), judging = require('../../app/service/library/judge.js')
 const { proofs, unproved, replay, think, until, sleep, session, code, state, table, MAX } = require('./helpers.js')
 
 const at = (s) => table(s, 1), tick = () => new Promise(setImmediate)
@@ -20,9 +20,14 @@ async function reach(s, wanted) {
 }
 const askHint = (s) => { const { hand, revision } = at(s).turn; return s.hint({ table: 1, hand, revision }) }
 const refusal = async (fn) => { try { await fn() } catch (e) { return [e.name, e.code, e.message] } return ['accepted'] }
-/** What the page is told about an answer and its choices. unit: chips or prize units in one unit of the page. */
+/** How unsure the difference of each choice of an answer to its best one is, as the study library reckons it. q: what the question says. */
+function unsure(r, q) {
+  const best = judging.bestOf(r.choices), rate = q.prizes[0] ? judging.chipValue({ prizes: q.prizes, others: (q.field || []).map(([chips, players]) => ({ chips, players })), chips: q.chips, seat: q.seat }).value : 1
+  return (c) => judging.noiseOf({ ...r, gap: Math.max(0, r.gap) }, best, c, q.rows.reduce((a, x) => a + x[2], 0), rate)
+}
+/** What the page is told about an answer and its choices. unit: chips or prize units in one unit of the page. noise: see unsure(). */
 const calculated = (r) => ({ learned: r.learned, mode: r.mode, samples: r.samples, ...(r.mode === '5.41' ? { method: r.method, gap: Math.max(0, r.gap), adapted: r.adapted, ...(r.risk ? { risk: r.risk } : {}) } : {}) })
-const told = (c, unit) => ({ type: c.type, amount: c.amount, ev: c.value / unit, share: c.share / 10, ...(c.also ? { also: true } : {}), ...(c.learned === undefined ? {} : { learned: c.learned / 10, se: c.se / unit }) })
+const told = (c, unit, noise) => ({ type: c.type, amount: c.amount, ev: c.value / unit, share: c.share / 10, ...(c.also ? { also: true } : {}), ...(c.learned === undefined ? {} : { learned: c.learned / 10, se: c.se / unit, noise: noise(c) / unit }) })
 /** What an action would change. */
 const picture = ({ s, history, solver }) => { const v = s.view(); return JSON.stringify([v.tables.map(({ stats: { p50, p95, ...stats }, ...t }) => [t, stats]), v.session.totals, v.session.state, history.order.length, solver.asked]) }
 /** Waits until nothing moves any more: with several tables an answer can still be on its way when the solver stops answering. */
@@ -124,8 +129,16 @@ test('help: the choice the solver takes most often, and all choices, from the sa
     const one = askHint(s); assert.deepEqual(at(s).turn.hint, { state: 'asking', text: 'The solver is thinking' }); const two = askHint(s); await Promise.all([one, two]); assert.equal(solver.asked, before + 1, 'asked twice')
     const q = solver.log.at(-1), g = think(q), asked = replay(q.wire), { hint } = at(s).turn, prize = over.payouts === 'top3', unit = prize ? 100 : t.bb
     assert.equal(q.version, over.solver ? '5.40' : '5.41', 'help comes from the version that plays, or from 5.40 beside 5.39'); assert.equal(asked.also, 0); if (!over.solver) assert.deepEqual([asked.effort, asked.style, asked.seat], [3, null, 0], 'more is calculated for the user, whatever stands in the list of players for this seat')
-    const top = [...g.choices].sort((a, b) => b.share - a.share)[0]; assert.deepEqual(hint, { state: 'ready', text: '', type: top.type, amount: top.amount, evUnit: prize ? 'prize' : 'bb', ...calculated(g), choices: g.choices.map((c) => told(c, unit)) })
+    const top = [...g.choices].sort((a, b) => b.share - a.share)[0]; assert.deepEqual(hint, { state: 'ready', text: '', type: top.type, amount: top.amount, evUnit: prize ? 'prize' : 'bb', ...calculated(g), choices: g.choices.map((c) => told(c, unit, unsure(g, asked))) })
     await askHint(s); assert.equal(solver.asked, before + 1); assert.equal(at(s).decision, null); move(s, t.turn.canCheck ? 'check' : 'call'); assert.ok(!at(s).turn); await myTurn(s); assert.equal(at(s).turn.hint, null, 'help belongs to one turn'); s.stop()
+  }
+})
+
+test('help on a solved river: what is missing to the solution makes every difference unsure, with prizes in prize money', async () => {
+  for (const over of [{ ante: 'none' }, { mode: 'tournament', payouts: 'top3' }]) {
+    const { s, solver } = await sit(undefined, { ...over, seats: 3, stackBB: 200 }), river = (turn, t) => t.street === 'river' && !turn.hint && t.seats.filter((x) => !x.folded && !x.out).length === 2; let hint
+    do { await reach(s, river); await askHint(s); ({ hint } = at(s).turn) } while (hint.method !== 'solved' || hint.gap === 0)
+    const q = solver.log.at(-1), g = think(q), noise = unsure(g, replay(q.wire)), unit = over.mode ? 100 : at(s).bb; assert.equal(hint.evUnit, over.mode ? 'prize' : 'bb'); assert.deepEqual(hint.choices, g.choices.map((c) => told(c, unit, noise))); assert.equal(hint.choices.filter((c) => c.noise > 0).length, g.choices.length - 1); s.stop()
   }
 })
 
@@ -147,7 +160,7 @@ test('help that fails or comes too late does no harm', async () => {
 // ---- the review
 
 test('the review: every decision of the user with its values, the best choice and the loss', async () => {
-  const extra = new Set()        // choices the solver would not have considered, but has valued for the review
+  const extra = new Set(), met = {}        // extra: choices the solver would not have considered, but has valued for the review; met: how the answers were calculated
   let rich = 0
   for (const over of [{ ante: 'none' }, { mode: 'tournament', payouts: 'top3', ante: 'big' }, { ante: 'none', solver: '5.40' }, { stacks: [90, 20, 25] }]) {
     const { s, solver, history } = await sit(undefined, { ...over, seats: 3 }), prize = over.mode === 'tournament', newest = !over.solver; let rows = 0
@@ -165,15 +178,17 @@ test('the review: every decision of the user with its values, the best choice an
       assert.deepEqual([review.length, records.length], [did.length, did.length])
       did.forEach((d, i) => {
         const r = think(d); if (d.type === 'raise') r.choices.find((c) => c.type === 'raise' && c.amount === d.also).amount = d.amount
-        const best = r.choices.reduce((a, c) => c.value > a.value ? c : a), yours = r.choices.find((c) => c.type === d.type && c.amount === d.amount), unit = prize ? 100 : d.bb, loss = best.value - yours.value
-        assert.deepEqual(review[i], { street: d.street, type: d.type, amount: d.amount, best: { type: best.type, amount: best.amount }, loss: loss / unit, ...(newest ? { noise: Math.hypot(best.se, yours.se) / unit } : {}), evUnit: prize ? 'prize' : 'bb', ...calculated(r), choices: r.choices.map((c) => ({ ...told(c, unit), ...(c === yours ? { yours: true } : {}) })) })
-        const h = records[i]; assert.deepEqual([h.type, h.amount, h.best, h.loss, h.value, h.samples, h.learned, h.utility, h.choices.length, h.mode, d.version, h.method], [d.type, d.amount, { type: best.type, amount: best.amount }, loss, yours.value, r.samples, r.learned, prize ? 'ICM' : 'chips', r.choices.length, over.solver || '5.41', over.solver || '5.41', r.method]); rows++
+        const best = r.choices.reduce((a, c) => c.value > a.value ? c : a), yours = r.choices.find((c) => c.type === d.type && c.amount === d.amount), unit = prize ? 100 : d.bb, loss = best.value - yours.value, noise = newest ? unsure(r, replay(d.wire)) : null
+        assert.deepEqual(review[i], { street: d.street, type: d.type, amount: d.amount, best: { type: best.type, amount: best.amount }, loss: loss / unit, ...(newest ? { noise: noise(yours) / unit } : {}), evUnit: prize ? 'prize' : 'bb', ...calculated(r), choices: r.choices.map((c) => ({ ...told(c, unit, noise), ...(c === yours ? { yours: true } : {}) })) })
+        const h = records[i], again = shown(h); assert.deepEqual([again.loss, again.noise, h.noise], [review[i].loss, review[i].noise, newest ? noise(yours) : undefined], 'the replay knows as much as the review')
+        if (yours !== best && noise?.(yours)) met[r.method + (prize ? ' for prizes' : '')] = (met[r.method + (prize ? ' for prizes' : '')] || 0) + 1
+        assert.deepEqual([h.type, h.amount, h.best, h.loss, h.value, h.samples, h.learned, h.utility, h.choices.length, h.mode, d.version, h.method], [d.type, d.amount, { type: best.type, amount: best.amount }, loss, yours.value, r.samples, r.learned, prize ? 'ICM' : 'chips', r.choices.length, over.solver || '5.41', over.solver || '5.41', r.method]); rows++
         assert.deepEqual(h.choices.map((c) => c.also === true), r.choices.map((c) => c.also === true)); if (yours.also) { assert.equal(yours.share, 0); extra.add(d.type) }
       })
     }
     assert.ok(rows >= 15, 'only ' + rows); s.stop(); orderly(history)
   }
-  assert.deepEqual([...extra].sort(), ['call', 'raise']); assert.ok(rich > 0, 'the user has bet more than anybody can match')
+  assert.deepEqual([...extra].sort(), ['call', 'raise']); assert.ok(rich > 0, 'the user has bet more than anybody can match'); for (const how of ['played', 'solved']) for (const what of ['', ' for prizes']) assert.ok(met[how + what] > 0, how + what + ': ' + JSON.stringify(met))
 })
 
 /** The user gives up or checks until the hand is over. Returns the number of the hand. */

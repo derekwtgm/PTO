@@ -107,7 +107,7 @@ test('a good answer of 5.41 is accepted and described completely', () => {
     const q = g.question(id), r = think(q), d = g.read(q, r), me = g.t.players[g.t.actor], live = g.t.players.map((p, i) => i).filter((i) => !g.t.players[i].folded && i !== g.t.actor), prize = !!config.stage || config.payouts === 'top3', { style } = q
     assert.equal(d.paid, D.paidFor(r.type, r.amount, q.view)); assert.equal(d.allIn, d.paid > 0 && d.paid === me.stack)
     assert.deepEqual({ ...d, paid: 0, allIn: 0 }, { type: r.type, amount: r.amount, paid: 0, allIn: 0, samples: r.samples, close: !style && r.choices.filter((x) => x.share >= 250).length > 1, value: style ? null : r.choices.find((x) => x.type === r.type && x.amount === r.amount).value, se: r.se, solverMs: 12.5, utility: prize ? 'ICM' : 'chips', exact: r.method === 'exact',
-      mode: '5.41', learned: r.learned, choices: r.choices.map(({ type, amount, value, share, learned, se }) => ({ type, amount, value: style ? null : value, share, learned, se })), assumed: style ? [] : live.map((seat) => ({ seat, permille: r.assumed[seat] })),
+      mode: '5.41', learned: r.learned, choices: r.choices.map(({ type, amount, value, share, learned, se, noise }) => ({ type, amount, value: style ? null : value, share, learned, se, noise })), assumed: style ? [] : live.map((seat) => ({ seat, permille: r.assumed[seat] })),
       method: r.method, gap: Math.max(0, r.gap), adapted: r.adapted, ...(prize ? { risk: r.risk } : {}), ...(style ? { style } : {}) })
     count(d.method); count(d.type); if (d.allIn) count('allIn'); if (d.close) count('close'); if (!d.learned) count('unknown'); if (d.adapted.length) count('adapted'); if (d.risk > 1) count('risk'); if (d.choices.length > 12) count('many'); if (r.gap < 0) count('below')
   })
@@ -138,7 +138,7 @@ test('every kind of unusable answer of 5.41 is refused with the right reason', (
     // the way it was calculated has to fit the situation and the number of hands
     ...[0, 1023.5, 16385, 65536].map((samples) => ['unsupported', { ...good, samples }]), ['unsupported', { ...good, gap: 0.01 }], ...[['learned', 0], ['exact', 0], ['solved', 80], ['style', 0], ['guessed', 1024], [undefined, 1024], ['played', 0]].map(([method, samples]) => ['unsupported', { ...good, method, samples }]),
     ['bad-reply', { ...good, choices: [] }], ['bad-reply', { ...good, choices: undefined }], ['bad-reply', { ...good, choices: {} }], ['bad-reply', more(25)], ['bad-reply', { ...good, choices: [null] }], ['bad-reply', extra(good.choices[0])],
-    ['bad-reply', change(1, { value: Infinity })], ['bad-reply', change(1, { value: undefined })], ['bad-reply', change(0, { value: '0' })], ...[NaN, -1, undefined, null, '1'].map((se) => ['bad-reply', change(1, { se })]), ...[-1, 1001, 0.5, undefined, null, '1'].map((learned) => ['bad-reply', change(1, { learned })]),
+    ['bad-reply', change(1, { value: Infinity })], ['bad-reply', change(1, { value: undefined })], ['bad-reply', change(0, { value: '0' })], ...[NaN, -1, undefined, null, '1'].map((se) => ['bad-reply', change(1, { se })]), ...[NaN, -1, -1e-9, Infinity, null, '1', false].map((noise) => ['bad-reply', change(1, { noise })]), ...[-1, 1001, 0.5, undefined, null, '1'].map((learned) => ['bad-reply', change(1, { learned })]),
     ['bad-reply', change(0, { share: good.choices[0].share + 1 })], ['bad-reply', change(0, { share: good.choices[0].share - 1 })], ['bad-reply', change(0, { share: undefined })], ['bad-reply', change(0, { share: String(good.choices[0].share) })],
     ['bad-reply', { ...good, choices: good.choices.map((x, i) => ({ ...x, share: i < 2 ? x.share + (i ? 0.5 : -0.5) : x.share })) }], ['bad-reply', { ...good, choices: good.choices.map((x, i) => ({ ...x, share: [1200, -200][i] ?? 0 })) }],
     ['bad-reply', { ...good, type: other.type, amount: other.amount }],                                       // possible, in the list, but not the one that was drawn
@@ -150,7 +150,8 @@ test('every kind of unusable answer of 5.41 is refused with the right reason', (
     ...[undefined, null, 'x', {}, [me], [out], [7], [8], [-1], [String(good.adapted[0])], [good.adapted[0], good.adapted[0]], [null]].map((adapted) => ['bad-reply', { ...good, adapted }]),
   ]
   assert.equal(code(() => g.read(q, good)), 'accepted'); for (const [want, reply] of cases) assert.equal(code(() => g.read(q, reply)), want, JSON.stringify(reply))
-  for (const fine of [only({ type: 'raise', amount: free[0] }), assumed(rival, 0), more(24), { ...good, adapted: [] }, { ...good, samples: 1024 }, { ...good, samples: 16384 }, { ...good, extra: 'later versions may say more' }]) assert.equal(code(() => g.read(q, fine)), 'accepted', JSON.stringify(fine))
+  for (const fine of [only({ type: 'raise', amount: free[0] }), assumed(rival, 0), more(24), { ...good, adapted: [] }, { ...good, samples: 1024 }, { ...good, samples: 16384 }, { ...good, extra: 'later versions may say more' }, change(1, { noise: undefined }), change(1, { noise: 0 })]) assert.equal(code(() => g.read(q, fine)), 'accepted', JSON.stringify(fine))
+  assert.equal('noise' in g.read(q, change(1, { noise: undefined })).choices[1], false, 'what was not told is not written down')
   // somebody nobody knows yet, or nobody may be adjusted to
   for (const over of [{ seen: [] }, { trust: null }]) assert.equal(code(() => D.check541(good, 5, q.view, { ...q, ...over })), 'bad-reply')
 
@@ -213,10 +214,10 @@ test('whatever an answer contains, it is accepted or refused with a reason, neve
 })
 
 test('values are rounded, never to minus zero, and the page gets them in its units', () => {
-  const { g } = facing({ stage: { prizes: [60, 40], others: [] } }, (r) => r.method === 'played'), k = g.issue(9, 0), r = think(k); r.choices.forEach((x, i) => { x.value = [12.34567, -0.0001, 7][i % 3]; x.se = 1.23456 }); Object.assign(r, { se: 1.23456, risk: 1.23456 })
-  const d = g.commit(k, { reply: r, waitMs: 3 }, 20), s = D.shown(d); assert.ok(d.choices.every((x, i) => Object.is(x.value, [12.346, 0, 7][i % 3]) && x.se === 1.235)); assert.equal(d.risk, 1.235)
+  const { g } = facing({ stage: { prizes: [60, 40], others: [] } }, (r) => r.method === 'played'), k = g.issue(9, 0), r = think(k); r.choices.forEach((x, i) => { x.value = [12.34567, -0.0001, 7][i % 3]; x.se = 1.23456; x.noise = i && 0.98765 }); Object.assign(r, { se: 1.23456, risk: 1.23456 })
+  const d = g.commit(k, { reply: r, waitMs: 3 }, 20), s = D.shown(d); assert.ok(d.choices.every((x, i) => Object.is(x.value, [12.346, 0, 7][i % 3]) && x.se === 1.235 && x.noise === (i && 0.988))); assert.equal(d.risk, 1.235)
   assert.deepEqual([s.id, s.by, s.mode, s.ms, s.waitMs, s.solverMs, s.evUnit, s.method, s.samples, s.risk, s.adapted, s.gap], [9, 'solver', '5.41', 20, 3, 12.5, 'prize', 'played', r.samples, 1.235, r.adapted, 0]); assert.equal(s.ev, d.value / 100)
-  assert.deepEqual(s.choices, d.choices.map((x) => ({ type: x.type, amount: x.amount, ev: x.value / 100, share: x.share / 10, learned: x.learned / 10, se: x.se / 100, chosen: x.type === r.type && x.amount === r.amount }))); assert.equal(s.style, undefined)
+  assert.deepEqual(s.choices, d.choices.map((x) => ({ type: x.type, amount: x.amount, ev: x.value / 100, share: x.share / 10, learned: x.learned / 10, se: x.se / 100, noise: x.noise / 100, chosen: x.type === r.type && x.amount === r.amount }))); assert.equal(s.style, undefined)
   // of a practice opponent only what he does and how often
   const w = facing({ players: new Array(6).fill('calls') }, () => true).g, t = w.issue(3, 0), o = D.shown(w.commit(t, { reply: think(t) }, 1)); assert.deepEqual([o.style, o.method, o.ev, o.choices.every((x) => x.ev === null && x.share > 0), o.assumed], ['calls', 'style', null, true, []])
 })

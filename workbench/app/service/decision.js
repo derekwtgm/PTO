@@ -129,7 +129,7 @@ function onlyAsked(reply, also) {
   return reply.choices.filter((x) => x.also === undefined)
 }
 
-const permille = (x) => isInt(x) && x >= 0 && x <= 1000
+const permille = (x) => isInt(x) && x >= 0 && x <= 1000, isError = (x) => Number.isFinite(x) && x >= 0      // isError: a standard error
 /** The shares of the choices make a whole, and the chosen one is the one that the number of the question picks among them. */
 function drawn(own, chosen, luck) {
   if (!own.every((x) => permille(x.share)) || own.reduce((a, x) => a + x.share, 0) !== 1000) bad('the shares of the choices are wrong')
@@ -158,7 +158,7 @@ function check541(reply, id, c, { build, prizes = NO_PRIZES, luck, also = 0, eff
   if (reply.mode !== '5.41' || reply.roll !== luck.roll) refuse('wrong-solver', 'The answer belongs to another question')
   if (typeof reply.learned !== 'boolean' || !(reply.unknown <= 1) || !Number.isFinite(gap)) bad('a remark is missing')
   if (won ? !(Number.isFinite(reply.risk) && reply.risk > 0.999) : reply.risk !== undefined) bad('the risk does not belong to this question')
-  if (!choices.every((x) => permille(x.learned) && Number.isFinite(x.se) && x.se >= 0)) bad('a number of a choice is missing')
+  if (!choices.every((x) => permille(x.learned) && isError(x.se) && (x.noise === undefined || isError(x.noise)))) bad('a number of a choice is missing')
   const to = matched(also, c), own = onlyAsked(reply, to), two = c.rows.filter((r) => !r[3]).length === 2
   // nothing is claimed that cannot be so: "exact" only where a call ends the betting between two players, "solved" only on the river between two, a style only when it was asked for
   const fits = style || method === 'style' ? style && method === 'style' && reply.samples === 0
@@ -173,7 +173,7 @@ function check541(reply, id, c, { build, prizes = NO_PRIZES, luck, also = 0, eff
   // Nothing was calculated for a practice opponent, so his choices have no value. Close: two choices are about equally good, so both are really taken.
   const value = (x) => style ? null : cut(x), close = !style && own.filter((x) => x.share >= 250).length > 1, named = (x) => to > 1 && x.type === 'raise' && x.amount === to ? also : x.amount      // the bet that was asked about has the amount it was asked with
   return { ...decided({ ...reply, amount: named(reply) }, c, chosen, close), value: value(chosen.value), se: cut(reply.se), exact: method === 'exact', mode: '5.41', learned: reply.learned,
-    choices: choices.map((x) => ({ type: x.type, amount: named(x), value: value(x.value), share: x.share, learned: x.learned, se: cut(x.se), ...(x.also ? { also: true } : {}) })), assumed,
+    choices: choices.map((x) => ({ type: x.type, amount: named(x), value: value(x.value), share: x.share, learned: x.learned, se: cut(x.se), ...(x.noise === undefined ? {} : { noise: cut(x.noise) }), ...(x.also ? { also: true } : {}) })), assumed,
     method, gap: Math.max(0, cut(gap, 5)), adapted: adapted.slice(), ...(won ? { risk: cut(reply.risk) } : {}), ...(style ? { style } : {}) }
 }
 /** Three digits after the point say more than a value is good for, and the history stays small. Never -0: a file does not know it. */
@@ -223,12 +223,28 @@ function shown(d) {
   const prize = d.utility === 'ICM', unit = (x) => x === null || x === undefined ? null : prize ? x / (PRIZE_POOL / 100) : x / d.bb
   return { id: d.id, by: d.by, seat: d.seat, position: d.position, street: d.street, cards: d.cards, board: d.board, type: d.type, amount: d.amount, paid: d.paid, allIn: d.allIn, bb: d.bb,
     ms: d.ms, solverMs: d.solverMs, waitMs: d.waitMs, samples: d.samples, exact: d.exact, close: d.close, mode: d.mode, learned: d.learned, evUnit: prize ? 'prize' : 'bb', ev: unit(d.value),
-    choices: d.choices.map((x) => ({ ...choiceShown(x, unit), chosen: x.type === d.type && x.amount === d.amount })),
-    assumed: (d.assumed || []).map((x) => ({ seat: x.seat, percent: x.permille / 10 })), ...calculated(d), ...(d.by === 'you' ? { best: d.best, loss: unit(d.loss) } : {}) }
+    choices: choicesShown(d, unit, d.pot).map((x) => ({ ...x, chosen: x.type === d.type && x.amount === d.amount })),
+    assumed: (d.assumed || []).map((x) => ({ seat: x.seat, percent: x.permille / 10 })), ...calculated(d), ...(d.by === 'you' ? { best: d.best, loss: unit(d.loss), ...(d.noise === undefined ? {} : { noise: unit(d.noise) }) } : {}) }
 }
-/** One choice in the units of the page: values in big blinds or percent of the prizes, shares in percent. Only 5.41 says what it had learned (learned) and how sure a value is (se). */
-const choiceShown = (x, unit) => ({ type: x.type, amount: x.amount, ev: unit(x.value), share: x.share === null || x.share === undefined ? null : x.share / 10, ...(x.also ? { also: true } : {}), ...(x.learned === undefined ? {} : { learned: x.learned / 10, se: unit(x.se) }) })
+/**
+ * The choices of a decision in the units of the page: values in big blinds or percent of the prizes, shares in percent. Only 5.41 says what it had learned (learned), how sure a value is (se), and how sure
+ * its difference to the best one of the list is (noise). pot, chip: see noiseOf().
+ */
+function choicesShown(d, unit, pot, chip = null) {
+  const best = d.choices.reduce((a, x) => x.value > a.value ? x : a, d.choices[0])
+  return d.choices.map((x) => ({ type: x.type, amount: x.amount, ev: unit(x.value), share: x.share === null || x.share === undefined ? null : x.share / 10, ...(x.also ? { also: true } : {}), ...(x.learned === undefined ? {} : { learned: x.learned / 10, se: unit(x.se), noise: unit(noiseOf(d, best, x, pot, chip)) }) }))
+}
+/**
+ * The standard error of the difference between two choices, in the unit of their values. The study library judges by the same rule (library/judge.js). 5.41 plays all choices with the same cards, so this error is far smaller
+ * than the errors of the two values (se) suggest, and it tells it for each choice against its own best one (noise). The others are used only where it was not told. Where every hand was counted nothing is left to chance, and
+ * on a solved river only what is missing to the solution (gap, a part of the pot). chip: with prizes what one chip is worth, in the unit of the values; null: not known, and then neither is the error of a solved river.
+ */
+function noiseOf(d, a, b, pot, chip = null) {
+  if (a === b || d.method === 'exact') return 0
+  if (d.method === 'solved') return d.utility !== 'ICM' ? d.gap * pot : chip === null ? null : d.gap * pot * chip
+  return a.noise !== undefined && b.noise !== undefined ? Math.hypot(a.noise, b.noise) : Math.hypot(a.se || 0, b.se || 0)
+}
 /** How 5.41 came to its answer. Records of the older solvers have nothing of it. */
 const calculated = (d) => d.method === undefined ? {} : { method: d.method, gap: d.gap, adapted: d.adapted, ...(d.risk === undefined ? {} : { risk: d.risk }), ...(d.style ? { style: d.style } : {}) }
 
-module.exports = { LIMIT_MS, SEATS, WEIGHTS, NO_PRIZES, STREETS, PRIZE_POOL, KNOWN, TRAITS, capture, wire541, wire, wire539, wireRead, illegal, paidFor, check541, check, check539, checkRead, shown, choiceShown, calculated, inBlinds, unbet }
+module.exports = { LIMIT_MS, SEATS, WEIGHTS, NO_PRIZES, STREETS, PRIZE_POOL, KNOWN, TRAITS, capture, wire541, wire, wire539, wireRead, illegal, paidFor, check541, check, check539, checkRead, shown, choicesShown, noiseOf, calculated, inBlinds, unbet }

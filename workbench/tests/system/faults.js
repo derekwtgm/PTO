@@ -4,7 +4,7 @@
 const fs = require('node:fs'), os = require('node:os'), path = require('node:path'), { spawn } = require('node:child_process')
 const SRC = path.resolve(__dirname, '../..'), option = (name, otherwise) => { const i = process.argv.indexOf('--' + name); return i < 0 ? otherwise : process.argv[i + 1] }
 const only = option('only', null), parallel = Number(option('parallel', 2)), out = option('out', null)
-const FILES = ['errors', 'config', 'decision', 'versions', 'solver', 'table', 'session', 'history', 'stats'], PARTS = ['app/engine', 'app/ui/kit.js', 'tests/core', 'tools/inputs.json', ...FILES.map((f) => 'app/service/' + f + '.js')]
+const FILES = ['errors', 'config', 'decision', 'versions', 'solver', 'table', 'session', 'history', 'stats'], PARTS = ['app/engine', 'app/ui/kit.js', 'app/service/library/judge.js', 'tests/core', 'tools/inputs.json', ...FILES.map((f) => 'app/service/' + f + '.js')]
 
 // [file, original text, broken text, tests that should notice]
 const FAULTS = [
@@ -124,7 +124,13 @@ const FAULTS = [
  ['decision.js', "reply.samples <= MOST_SAMPLES[effort]", "true", 'newest'],
  ['decision.js', "trust && !style && seen[seat] && assumed.some((x) => x.seat === seat)", "true", 'newest'],
  ['decision.js', "if (won ? !(Number.isFinite(reply.risk) && reply.risk > 0.999) : reply.risk !== undefined)", "if (false)", 'newest'],
- ['decision.js', "if (!choices.every((x) => permille(x.learned) && Number.isFinite(x.se) && x.se >= 0))", "if (false)", 'newest'],
+ ['decision.js', "if (!choices.every((x) => permille(x.learned) && isError(x.se) && (x.noise === undefined || isError(x.noise))))", "if (false)", 'newest'],
+ ['decision.js', " && (x.noise === undefined || isError(x.noise))", "", 'newest'],
+ // how unsure a difference is: the table must say the same as the study library
+ ['decision.js', "return a.noise !== undefined && b.noise !== undefined ? Math.hypot(a.noise, b.noise) : ", "return ", 'your-seat'],
+ ['decision.js', "if (d.method === 'solved') return ", "if (false) return ", 'your-seat'],
+ ['session.js', "chip = chipOf(question, r)", "chip = 1", 'your-seat'],
+ ['session.js', "best: first, loss, ...(r.method ? { noise } : {})", "best: first, loss", 'your-seat'],
  ['decision.js', "return amount > 1 ? Math.min(amount, maxRaiseTo, Math.max(minRaiseTo, richest)) : amount", "return amount", 'newest'],
  ['decision.js', "own.filter((x) => x.share >= 250).length > 1", "false", 'newest'],
  // what is known about the players

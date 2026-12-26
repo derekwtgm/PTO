@@ -257,6 +257,14 @@ ui('settings of an earlier version: what has changed is told, and it can be put 
   for (const odd of [{}, [], '']) { d.f.notice = odd; d.f.push(); await d.drawn(); assert.equal(await count(), 0) }
 })
 
+ui('settings that could not be opened: told at the top of the page, not only under "Check & repair"; the place of the old file stays inside a small window', { scene: 'idle' }, async (d) => {
+  const text = 'The saved settings could not be opened, so the standard settings are used.', fix = 'The file was not changed, and it is read again before anything is saved.', count = () => d.page.locator('#notes .message').count(), wait = (n) => d.page.waitForFunction((x) => document.querySelectorAll('#notes .message').length === x, n)
+  assert.equal(await count(), 0); d.f.patch = (s) => { s.diagnostics = s.diagnostics.map((x) => x.id === 'settings' ? { ...x, status: 'warn', text, fix } : x) }; d.f.push(); await d.says('#notes', text + ' ' + fix); assert.equal(await d.page.locator('#notes .message[data-tone=warn]').count(), 1); await d.tab('help'); await d.says('#notes', text); await d.tab('play'); await d.clean('the warning')
+  await d.page.click('[aria-label="Close this message"]'); await wait(0); d.f.push(); await d.drawn(); assert.equal(await count(), 0, 'closed is closed'); d.f.patch = null
+  d.f.notice = 'The file with your earlier settings could not be opened, so a new one was begun. The old file was kept as C:\\Users\\SomebodyWithARatherLongName\\AppData\\Local\\EightMax Workbench\\settings.not-opened-2026-12-26.json. To use it again, close this program, delete settings.json in the same folder and give the old file this name.'; d.f.push(); await d.says('#notes', 'settings.not-opened-2026-12-26.json')
+  for (const [width, height] of [[1366, 768], [683, 467], [480, 800]]) { await d.page.setViewportSize({ width, height }); await d.drawn(); await d.clean('the place of the old file, ' + width) }
+})
+
 // ---- wrong entries
 
 ui('wrong numbers are explained next to the field and are not sent', { scene: 'idle' }, async (d) => {
