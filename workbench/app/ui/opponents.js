@@ -34,10 +34,10 @@ export function playerAt(config, seat) {
   const { solver, players, you } = obj(config), own = arr(players)[seat]
   return you === true && seat === 0 ? null : own === undefined || own === 'solver' ? str(solver) || null : own
 }
-/** The seats for which somebody watches the others and adjusts: where 5.41 plays, and the seat of the user when it helps there. */
-export function adjusting(config) {
-  const c = obj(config)
-  return c.adapt === 'off' ? [] : Array.from({ length: Math.min(num(c.seats) ?? 0, 10) }, (_, i) => i).filter((i) => (playerAt(c, i) ?? c.solver) === NEWEST)
+/** The seats for which somebody watches the others and adjusts: where 5.41 plays, and the seat of the user when it helps there. seats: of the table. Whoever is out adjusts to nobody, as long as somebody is left who does. */
+export function adjusting(config, seats = []) {
+  const c = obj(config), all = c.adapt === 'off' ? [] : Array.from({ length: Math.min(num(c.seats) ?? 0, 10) }, (_, i) => i).filter((i) => (playerAt(c, i) ?? c.solver) === NEWEST), left = all.filter((i) => obj(seats[i]).out !== true)
+  return left.length ? left : all
 }
 export const adjusts = (config) => adjusting(config).length > 0
 const called = (who) => (has(OPPONENTS, who) ? { name: OPPONENTS[who][0], words: 'practice opponent ' + OPPONENTS[who][0] + ', ' + OPPONENTS[who][1], practice: true } : { name: 'Solver ' + who, words: 'solver ' + who, practice: false })
@@ -116,7 +116,7 @@ export class Known {
   }
   draw() {
     const d = obj(this.data), hands = num(d.hands) ?? 0, seats = arr(d.seats).map(obj).filter((x) => num(x.seat) !== null), least = num(d.least), from = seats.map(needed).find((x) => x !== null) ?? null
-    const who = adjusting(this.config), rival = (x) => who.some((i) => i !== x.seat), rivals = seats.filter(rival), used = rivals.filter((x) => x.used === true).length, helps = who.length === 1 && who[0] === this.you      // rival: somebody adjusts to this player, and nobody does to themselves; helps: only the help for the user adjusts
+    const who = adjusting(this.config, this.seats), rival = (x) => who.some((i) => i !== x.seat), rivals = seats.filter(rival), used = rivals.filter((x) => x.used === true).length, helps = who.length === 1 && who[0] === this.you      // rival: somebody adjusts to this player, and nobody does to themselves; helps: only the help for the user adjusts
     show(this.problem, this.failed === true); put(this.problem, this.failed ? 'This could not be read. The app tries again after the next hand.' : '')
     put(this.about, !this.data ? '' : !hands ? 'Nothing yet. The solver looks at every finished hand.' : plural(hands, 'finished hand') + (hands === 1 ? ' counts' : ' count') + '. Usual is what the solver has learned to do in the same places. ' + (helps ? 'No solver that adjusts plays here. Only the help for you and the look back on your decisions use this: they adjust to ' : 'It adjusts to ') + (used ? used + ' of ' + plural(rivals.length, who.length > 1 ? 'player' : 'opponent') : 'nobody yet')
       + (least === null ? '' : '. The setting is ' + (HOW[this.config.adapt] || 'normal') + ': it ' + (from === null ? '' : 'must be ' + from + '% sure that a player plays differently, and ') + 'needs at least ' + plural(least, 'decision') + ' of one kind, for example against a raise before the flop') + '.')

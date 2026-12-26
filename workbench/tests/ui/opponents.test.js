@@ -142,6 +142,12 @@ ui('who adjusts to whom: only opponents are counted, and it says so when only th
   notes = await look({ players: ['solver', '5.41', 'shoves'] }, [0, 2]); assert.match(await about(), /same places\. It adjusts to 2 of 3 players\. The setting/); assert.match(notes[0], /The solver is more than 99% sure that this player plays differently/, 'a solver plays against the user and adjusts')
   notes = await look({ players: ['solver', '5.41', 'shoves'] }, [], [player(2, 'BB', { calls: trait(100, 33, 6, false, 17, 9) }, { sure: 99.9 })]); assert.deepEqual([...(await rows(d))[0].found[0].slice(0, 2).map(plain), notes[0]], ['Calls more often: 100 of 100 times, usual 33, from 17 decisions, at most 9 of one kind', 'seen too seldom', 'The solver is sure enough that this player plays differently, but it does not use any habit yet: each was seen too seldom, or the difference is too small.'])
   notes = await look({ solver: '5.40', players: ['solver', '5.41', 'shoves'] }, [2]); assert.match(await about(), /same places\. It adjusts to 1 of 2 opponents\. The setting/, 'an older solver helps, so only the one at the table adjusts'); assert.equal(notes[1], 'Nothing stands out so far. This is the solver itself, and nobody else here adjusts.')
+  // the solver that plays against the user is out of the tournament: until the next one begins only the help adjusts
+  d.f.patch = (s) => { const x = structuredClone(s); for (const t of x.tables) t.seats[1].out = true; return x }; notes = await look({ players: ['solver', '5.41', 'shoves'] }, [1, 2]); assert.match(await about(), /No solver that adjusts plays here\. Only the help for you .* they adjust to 2 of 2 opponents\./); assert.match(notes[0], /No solver plays here that could adjust to you\.$/); d.f.patch = null
+})
+test('whoever is out of the tournament adjusts to nobody, as long as somebody is left who does: the page and the app agree', () => {
+  const c = { ...DEFAULTS, mode: 'tournament', seats: 4, players: ['solver', 'calls', 'solver', 'wild'] }, seats = (...out) => [0, 1, 2, 3].map((i) => ({ out: out.includes(i) })); assert.deepEqual([[], [1, 3], [0], [2, 1], [0, 2]].map((out) => O.adjusting(c, seats(...out))), [[0, 2], [0, 2], [2], [0], [0, 2]])
+  for (const odd of [null, undefined, [], [null, 5]]) assert.deepEqual(O.adjusting(c, odd ?? undefined), [0, 2])
 })
 
 ui('nothing known yet, a game without adjusting, an answer that fails, late or damaged answers', { scene: 'playing', tables: 1, config: { players: MIXED }, allow: [FAILED_REQUEST, /^warning: Could not show /] }, async (d) => {
