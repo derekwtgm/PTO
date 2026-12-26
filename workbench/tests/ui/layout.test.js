@@ -2,7 +2,7 @@
 // Layout at the three window sizes with 1, 2, 4, 6, 8 and 10 tables, in every situation and on every page: nothing overlaps,
 // nothing is cut off, nothing scrolls sideways, every text has a contrast of at least 4.5 : 1, every control has a name.
 //   node --test tests/ui/layout.test.js
-const assert = require('node:assert/strict'), { ui, SIZES } = require('./browser.js')
+const assert = require('node:assert/strict'), { ui, SIZES } = require('./browser.js'), { still } = require('./library-service.js'), { cardsIn } = require('./library-spots.js')
 const COUNTS = [1, 2, 4, 6, 8, 10], STILL = { reducedMotion: 'reduce' }, TOUR = { mode: 'tournament', payouts: 'top3', blinds: 'rising' }
 
 /** All tables are on the screen at once: the grid does not scroll and every table lies inside of it. */
@@ -117,5 +117,45 @@ ui('sizes between and beside the usual ones: half a screen, a small laptop, a zo
   for (const [width, height] of [[1536, 1640], [1366, 690], [1280, 720], [1101, 800], [2048, 1152], [2560, 1440], [960, 1000]]) {
     await d.page.setViewportSize({ width, height })
     for (const [scene, options] of [['playing', { tables: 10 }], ['held', { tables: 4 }], ['playing', { tables: 1 }], ['idle', {}]]) { await d.scene(scene, options); await d.clean(width + 'x' + height + ', ' + scene) }
+  }
+})
+
+// ---- charts and the walk through a hand: the square of all hands and the choices to go on with
+
+/** How many of the 13 rows and of the choices are whole in the window with nothing over them, and is the field for an own amount too? */
+const inSight = (page) => page.evaluate(() => {
+  const whole = (e) => { const r = e.getBoundingClientRect(); return [r.top + 2, r.bottom - 2].every((y) => e.contains(document.elementFromPoint((r.left + r.right) / 2, y))) }, cells = [...document.querySelectorAll('.explorer-square .combo')]
+  return { rows: cells.filter((c, i) => i % 13 === 0 && whole(c) && whole(cells[i + 12])).length, choices: [...document.querySelectorAll('.next-move')].filter(whole).length, own: ['explorer-amount', 'explorer-send'].every((id) => whole(document.getElementById(id))) }
+})
+const toEnd = (page) => page.evaluate(() => { document.querySelector('.explorer-square .combo[data-h="0"]').scrollIntoView({ block: 'end' }) }), toTop = (page) => page.evaluate(() => { for (const e of [document.scrollingElement, document.querySelector('main'), document.querySelector('.explorer-square > .scroll')]) e.scrollTop = 0 })
+const explorer = async (d) => { await d.tab('library'); await d.page.click('label:has(input[name=library-view][value=explorer])'); await d.page.locator('.next-move').first().waitFor(); await still(d) }
+/** A river with a long way to it, solved: twelve choices, as in the app. */
+const solvedRiver = async (d) => {
+  const go = async (words) => { await d.page.locator('.next-move', { hasText: words }).first().click(); await still(d) }, deal = async (cards) => { for (const c of cardsIn(cards)) await d.page.click('.deck-card[data-card="' + c + '"]'); await still(d) }
+  for (const x of ['Raise to 2.5', 'Fold', 'Call', '7c8h9s', 'Check', 'Bet', 'Call', '2d', 'Check', 'Check', '3d']) await (/^\d/.test(x) ? deal(x) : go(x)); await d.page.click('#explorer-solve'); await d.says('.source', 'solved for this river'); await still(d); assert.equal(await d.page.locator('.next-move').count(), 12)
+}
+/** Everything that the square can show, with the numbers that have to be asked for first. */
+const views = async (d) => { const list = await d.page.locator('#explorer-view option').evaluateAll((l) => l.map((o) => o.value)); for (const x of list.filter((v) => /^(worth|other)$/.test(v))) { await d.page.selectOption('#explorer-view', x); await still(d) } return list }
+
+ui('the square of all hands: whatever it shows, no number stands over a name, and its 13 rows and the choices are in the window', { size: 'laptop', media: STILL, scene: 'library' }, async (d, t) => {
+  await explorer(d); const least = { '1280x720': 11, '1366x768': 13, '1536x864': 13, '1920x1080': 13 }, seen = []
+  for (const place of ['a chart', 'a solved river']) {
+    if (place !== 'a chart') { await d.page.selectOption('#explorer-view', 'do'); await solvedRiver(d) } const list = await views(d), choices = await d.page.locator('.next-move').count(); assert.ok(list.length > 8, String(list))
+    for (const [size, rows] of Object.entries(least)) {
+      const [width, height] = size.split('x').map(Number), all = []; await d.page.setViewportSize({ width, height })
+      for (const view of list) {
+        const where = size + ', ' + place + ', ' + view; await d.page.selectOption('#explorer-view', view); await toTop(d.page); await d.clean(where); const now = await inSight(d.page); all.push(now.rows); assert.ok(now.rows >= (place === 'a chart' ? 13 : rows), where + ': only ' + now.rows + ' of 13 rows are in the window'); assert.deepEqual([now.choices, now.own], [choices, true], where)
+        await toEnd(d.page); assert.deepEqual(await inSight(d.page), { rows: 13, choices, own: true }, where + ': at the last row not everything is in the window'); if (/^(do|worth)$/.test(view)) await d.clean(where + ', at the last row')
+      }
+      seen.push(size + ' ' + place + ' ' + Math.min(...all) + (Math.min(...all) < Math.max(...all) ? ' to ' + Math.max(...all) : ''))
+    }
+  }
+  t.diagnostic('whole rows at once: ' + seen.join(', '))
+})
+
+ui('the square of all hands in other windows: its last row can be reached, and every choice is still in the window', { size: 'laptop', media: STILL, scene: 'library' }, async (d) => {
+  await explorer(d); await solvedRiver(d); await d.page.selectOption('#explorer-view', 'worth'); await still(d)
+  for (const [width, height] of [[1101, 700], [1200, 720], [1240, 800], [1366, 640], [1280, 600], [1100, 800], [1024, 700], [911, 512], [683, 467], [2560, 1440], [3072, 1728]]) {
+    const where = width + 'x' + height; await d.page.setViewportSize({ width, height }); await d.page.waitForTimeout(80); await toTop(d.page); await d.clean(where); await toEnd(d.page); await d.clean(where + ', at the last row'); const end = await inSight(d.page); assert.deepEqual([end.rows, end.choices], [13, 12], where)
   }
 })

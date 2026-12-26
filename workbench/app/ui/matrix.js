@@ -48,12 +48,12 @@ export function tones(choices) {
 const often = (share) => times(share * 100) + ' of 100 times', FADED = [100, 50, 18]      // what the player seldom has here is drawn paler, what he hardly ever has almost disappears
 /**
  * What is done with every hand. strategy: { choices, shares: for every choice the hands, in thousandths }, held: how much of each hand the player still has (as many numbers as there are hands) or null.
- * name(choice): its words. board: the shared cards. played: the kinds of hands whose moves were not learned but played out.
+ * name(choice): its words. board: the shared cards. played: the kinds of hands whose moves were not learned but played out. unknown: what is said about a hand without numbers.
  */
-export function mixed({ choices, shares }, { name, board = [], held = null, played = [] }) {
+export function mixed({ choices, shares }, { name, board = [], held = null, played = [], unknown = 'never learned' }) {
   const tone = tones(choices), sums = shares.map((list) => byKind(list, held)), left = held && byKind(held), order = choices.map((c, i) => i).sort((a, b) => tone[b].high - tone[a].high), most = left ? Math.max(...left) || 1 : 1
   return KINDS.map(({ h, combos }) => {
-    const all = sums.reduce((n, list) => n + (list[h] ?? 0), 0); if (combos.every((c) => COMBOS[c].some((x) => board.includes(x)))) return { parts: [], words: 'cannot be held here, the cards lie on the table', quiet: 2 }; if (!all) return { parts: [], note: '?', words: 'never learned', quiet: 1 }
+    const all = sums.reduce((n, list) => n + (list[h] ?? 0), 0); if (combos.every((c) => COMBOS[c].some((x) => board.includes(x)))) return { parts: [], words: 'cannot be held here, the cards lie on the table', quiet: 2 }; if (!all) return { parts: [], note: '?', words: unknown, quiet: 1 }
     const parts = order.map((i) => ({ i, share: (sums[i][h] ?? 0) / all })).filter((p) => p.share > 0), has = left ? left[h] / most : 1, quiet = has < 0.04 ? 2 : has < 0.25 ? 1 : 0
     return { parts: parts.map(({ i, share }) => ({ ...tone[i], share, ...(quiet && { colour: dim(tone[i].colour, FADED[quiet]) }) })), words: listed(parts.slice().sort((a, b) => b.share - a.share).map((p) => name(choices[p.i]) + ' ' + often(p.share))) + (played.includes(h) ? ', played out' : '') + (quiet ? quiet > 1 ? ', hardly ever held here' : ', seldom held here' : ''), quiet }
   })
