@@ -7,7 +7,7 @@ const fs = require('node:fs'), path = require('node:path'), crypto = require('no
 const ROOT = path.resolve(__dirname, '..')
 const IDENTITY = { name: 'EightMax Workbench', version: '0.37.0', milestone: '6.14' }
 const NODE = { name: 'Node.js', version: '22.23.5' }
-const STAMP = new Date('2026-12-24T00:00:00Z')      // every shipped file gets this time, so two builds are identical
+const STAMP = new Date('2026-12-26T00:00:00Z')      // every shipped file gets this time, so two builds are identical
 
 const sha256 = (data) => crypto.createHash('sha256').update(data).digest('hex')
 const fail = (text) => { console.error('tree: ' + text); process.exit(1) }

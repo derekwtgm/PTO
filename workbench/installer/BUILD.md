@@ -93,7 +93,7 @@ cd <new folder>/release && sha256sum -c SHA256SUMS.txt
 ```
 
 Two builds from the same source and inputs give the same bytes, wherever the folders are: every file gets one fixed time
-(2026-12-24 00:00 UTC), lists are sorted, and no path of the building computer goes into a file. To get the bytes of the
+(2026-12-26 00:00 UTC), lists are sorted, and no path of the building computer goes into a file. To get the bytes of the
 published files you also need the same tools, because another version of a compiler or of a compression library writes
 other bytes for the same content. `BUILD-IDENTITY.json` of the release names them all. With other versions, compare
 what is inside instead: `app/build.json` has the same build id when all files in `app` are the same.

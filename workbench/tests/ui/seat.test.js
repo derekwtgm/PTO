@@ -312,7 +312,7 @@ ui('the user sees only the own cards until the hand is over, and all cards when 
   if (d.f.state().tables[0].seats[0].out) { d.f.push(); await d.says('.move-head', 'You are out The others play on until one player has all the chips. Then a new tournament starts.'); all = await cards(); all.forEach((s, i) => { if (!s.you && !d.f.state().tables[0].seats[i].out) assert.match(s.faces, /^(light|dark),(light|dark)$/) }); assert.equal(await can(d), ''); await d.clean('out of the tournament') } else assert.fail('the user never lost')
 })
 
-ui('two quick presses on different buttons, and a hint while acting: one action', { scene: 'your-turn', setup: (f) => { f.delay = 0 } }, async (d) => {
+ui('two quick presses on different buttons, and a hint while acting: one action', { scene: 'your-turn', setup: (f) => { f.delay = 0 }, allow: FAILED_REQUEST }, async (d) => {      // the hint may come after the action, and is then refused
   await ready(d); d.f.delay = 200; await d.page.evaluate(() => { document.querySelector('.move.call').click(); document.querySelector('.move.fold').click(); document.querySelector('.move.all-in').click() }); await shut(d); await d.page.waitForTimeout(350); assert.equal(asked(d).length, 1); assert.equal(asked(d)[0].type, 'call'); d.f.delay = 0
   await next(d); await d.page.evaluate(() => { document.querySelector('.move-head button').click(); document.querySelector('.move.call').click() }); await shut(d); await d.drawn(); assert.equal(asked(d).length, 2); assert.equal(asked(d, HINT).length, 1); assert.equal(await d.page.locator('#notes .message').count(), 0)
 })

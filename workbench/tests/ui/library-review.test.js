@@ -19,6 +19,8 @@ const rich = (d, least = 3) => d.f.library.hands.slice(0, 50).filter((h) => h.or
 const shown = (d, h) => d.page.waitForFunction((x) => document.querySelector('.one-hand .player-head h2').textContent === x, R.nameOf(h))
 /** Opens a hand from the list. */
 const open = async (d, h) => { await d.tab('library'); await d.page.click('label:has(input[name=library-view][value=hands])'); await d.page.click('.hand-list li[data-key="' + h.id + '"] .open'); await shown(d, h) }
+/** Opens the first decision of the hand. A second click on an open one closes it. */
+const unfold = async (d) => { await d.drawn(); const deed = d.page.locator('.deed').first(); if ((await deed.getAttribute('aria-expanded')) !== 'true') await deed.click() }
 const deeds = (d) => d.page.locator('.deed').evaluateAll((l) => l.map((b) => ({ did: b.children[1].textContent, says: b.children[2].textContent, points: b.children[3].textContent, sign: b.children[0].dataset.mark, open: b.getAttribute('aria-expanded'), current: b.getAttribute('aria-current'), name: b.getAttribute('aria-label') }))).then((l) => l.map((x) => ({ ...x, did: plain(x.did), says: plain(x.says), name: plain(x.name) })))
 const step = (d) => d.page.locator('.one-hand .player-bar .hint').textContent().then((s) => Number(/^Step (\d+)/.exec(s)[1])), at = (d, n) => d.page.waitForFunction((x) => document.querySelector('.one-hand .player-bar .hint').textContent.startsWith('Step ' + x + ' of '), n)
 /** What the solver says, without waiting: the calculation ends at once. But the page must have asked for it first. */
@@ -44,10 +46,10 @@ test('what a hand is called', () => { assert.equal(R.nameOf({ title: 'My hand', 
 
 ui('the versions side by side: a version that takes a slightly other size says so, and what could not be calculated is told', { scene: 'library' }, async (d) => {
   const cell = (ev, more) => ({ ev, noise: 0.1, share: null, ...more }), row = (amount, cells) => ({ type: 'raise', amount, cells }), answer = (version, more) => ({ version, evUnit: 'bb', choices: [], ...more })
-  const text = await d.page.evaluate(async (x) => { const { Versions } = await import('/values.js'), v = new Versions(); v.update(x, { size: 100, bet: true, most: 5000 }); return [[...v.node.querySelectorAll('tbody tr')].map((tr) => [...tr.children].map((c) => [...c.childNodes].map((n) => n.textContent.replace(/\u00a0/g, ' ')).join('|'))), [...v.node.querySelectorAll('.says li')].map((li) => li.textContent), v.node.querySelector('.hint')?.textContent] },
+  const text = await d.page.evaluate(async (x) => { const { Versions } = await import('/values.js'), v = new Versions(); v.update(x, { size: 100, bet: true, most: 5000 }); return [[...v.node.querySelectorAll('tbody tr')].map((tr) => [...tr.children].map((c) => [...c.childNodes].map((n) => n.textContent.replace(/\u00a0/g, ' ')).join('|'))), [...v.node.querySelectorAll('.says li')].map((li) => li.textContent), [...v.node.querySelectorAll('.hint')].map((p) => p.textContent)] },
     { answers: [answer('5.41'), answer('5.39', { notes: ['It sees only cards.'] })], says: ['They do the same.'], failed: [{ version: '5.39', text: 'Not every size could be calculated.' }, { version: '5.40', text: 'No result.' }],
       rows: [row(385, { '5.39': cell(-0.47, { size: 390 }), '5.41': cell(1, { share: 40, best: true }) }), row(580, { '5.39': cell(null, { share: 12, size: 640 }), '5.41': null }), { type: 'check', amount: 0, cells: { '5.39': cell(0), '5.41': cell(-0.2, { share: 0 }) }, chosen: true }] })
-  assert.deepEqual(text, [[['Bet 3.9', '\u22120.47', '+1.00|40%|best'], ['Bet 5.8', '–|12%|with 6.4 BB', '–|no value'], ['Check|played', '0.00', '\u22120.20|never']], ['They do the same.', '5.39: Not every size could be calculated.', '5.40 gave no result: No result.'], 'It sees only cards.'])
+  assert.deepEqual(text, [[['Bet 3.9', '\u22120.47', '+1.00|40%|best'], ['Bet 5.8', '–|12%|with 6.4 BB', '–|no value'], ['Check|played', '0.00', '\u22120.20|never']], ['They do the same.', '5.39: Not every size could be calculated.', '5.40 gave no result: No result.'], ['Where a version has "with" and a size below its value, it uses that size itself. The value is the one of the size at the beginning of the row.', 'It sees only cards.']])
 })
 
 // ---- a hand on the table
@@ -117,11 +119,11 @@ ui('the judgement of a decision: its word, how sure it is, what was lost with it
     } }
   assert.ok(seen.size >= 4, [...seen].join())
   // a good decision that differs a little: the sums leave it out, so it is not called a loss
-  { const j = h.review.decisions[0]; Object.assign(j, { word: 'best', sure: null, loss: 0.31, lossBB: 0.31, noise: 0.2, score: 100, words: 'Good: the calculation sees no clear difference to calling.' }); library.changed(); d.f.push(); await open(d, h); await d.page.locator('.deed').first().click()
-    assert.match(plain(await d.text('.deed-more:visible .judged .figures')), /^Difference 0\.31 BB, not counted Chance error ±0\.20 BB Score 100 of 100$/) }
+  { const j = h.review.decisions[0]; Object.assign(j, { word: 'best', sure: null, loss: 0.31, lossBB: 0.31, noise: 0.2, score: 100, words: 'Good: the calculation sees no clear difference to calling.' }); library.changed(); d.f.push(); await open(d, h); await unfold(d)
+    await d.says('.deed-more:not([hidden]) .judged .figures', /^\s*Difference 0\.31 BB, not counted\s+Chance error ±0\.20 BB\s+Score 100 of 100\s*$/) }
   // what the learned strategy does itself counts as a small mistake at most: both numbers are told
-  for (const [unit, says] of [['bb', '9.00 BB'], ['prize', '9.00 % of the prizes']]) { const j = h.review.decisions[0], had = j.evUnit; Object.assign(j, { word: 'small', sure: 'sure', loss: 9, lossBB: 0.5, capped: true, noise: 0.2, score: 75, evUnit: unit, words: 'Small mistake: calling seems to be worth more.' }); library.changed(); d.f.push(); await open(d, h); await d.page.locator('.deed').first().click()
-    assert.ok(plain(await d.text('.deed-more:visible .judged .figures')).startsWith('Lost ' + says + ', 0.50 BB counted Chance error'), unit); j.evUnit = had; delete j.capped }
+  for (const [unit, says] of [['bb', '9.00 BB'], ['prize', '9.00 % of the prizes']]) { const j = h.review.decisions[0], had = j.evUnit; Object.assign(j, { word: 'small', sure: 'sure', loss: 9, lossBB: 0.5, capped: true, noise: 0.2, score: 75, evUnit: unit, words: 'Small mistake: calling seems to be worth more.' }); library.changed(); d.f.push(); await open(d, h); await unfold(d)
+    await d.says('.deed-more:not([hidden]) .judged .figures', 'Lost ' + says + ', 0.50 BB counted Chance error'); j.evUnit = had; delete j.capped }
   // with prizes the solver counts parts of the prizes, and the big blinds stand beside them
   library.prize = true; h = library.hands.find((x) => x.origin === 'you' && library.review(x).worst); library.changed(); d.f.push(); await open(d, h); await d.page.click('#review-worst'); const j = h.review.decisions.find((x) => x.step === h.review.worst.step); await d.says('.deed-more:not([hidden]) .figures', plain(j.loss.toFixed(2) + ' % of the prizes (' + blinds(j.lossBB) + ')')); await d.says('.deed-more:not([hidden]) .why .unit', 'Expected share of the prizes in percent'); await d.says('.study-side', 'The solver counted prizes'); await d.clean('prizes')
 })
