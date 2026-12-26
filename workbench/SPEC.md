@@ -359,7 +359,7 @@ takes is in no statistics.
 - `decision` stays `null` in the table view for the whole session: the user's own play is shown in `review`, that of the others in the replay.
 - Who is out of a tournament sees all cards from then on, and the others play on until one has all the chips. Then a new tournament starts.
   The page tells place and prize as soon as the hand is over in which that is decided (`tournament.places`, section 6), and still in the next tournament and after Stop (`tournament.last`).
-- What the page says about a refused action or a wrong amount belongs to that turn. Only the reason why a press did not count (`stale`, no connection) stays 4 s when the next turn is there already; "not your turn" never does.
+- What the page says about a refused action or a wrong amount belongs to that turn. Only the reason why a press did not count (`stale`, no connection) stays 4 s when the next turn is there already; "not your turn" never does. What was refused because of a pause is no longer told when the game goes on.
 - With `you` the session has one table; the remembered settings keep the number the user had chosen.
 - After every action of the user the solver values it in the background (`also` = the amount of a raise). When the hand is over,
   `review` lists the user's decisions with the solver's choices, `learned`, and the estimated loss against the best one. With 5.41 also `noise`: how
@@ -676,7 +676,7 @@ it could take a press of Pause or Emergency stop with it.
     "tournament":{"number","level","sb","bb","ante","handsToNextLevel":3|null,"left","players","lastWinner":"Seat 3"|null,
                   "places":[{"seat","you":true,"place":3,"shared":false,"prize":20}],      // who is out, and at the end the winner, the best place first, from the end of the hand on in which it is decided. prize: percent of all prizes (the winner has 100 when only chips count).
                                                                                            // Two who go out in the same hand: the larger stack before it has the better place; with equal stacks they share the places and the prizes for them
-                  "last":{…the place of the user in the tournament before…}|null}|null } ],
+                  "last":{…the place of the user in the tournament before…}|null}|null } ],      // lastWinner is null when a problem has broken that tournament off, because nobody has won it
   "platform": {"id":"openpoker","name":"Open Poker","verified":false,"status":"off|connecting|signed-in|waiting|playing|error",
                "text","hands","decisions","confirmed","table":<table as above>|null},
   "check": {"state":"idle|running|done|cancelled","length","progress":0..1,"text","result":{…}|null,

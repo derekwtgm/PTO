@@ -58,13 +58,15 @@ export function createSeat({ online, replay }) {
   const callsAll = () => !!turn && !turn.canCheck && turn.callAmount >= obj(arr(table.seats)[table.you]).stack
   /** A sentence about the last press takes the place of the usual words until something else is pressed or the turn is over. at: when it was told, if it is news for the next turn, too */
   function say(text, at = 0) { told = text ? at : 0; put(problem, text); show(problem, !!text); show(facts, !text); if (!text) attr(field, 'aria-invalid', null) }
+  /** The same beside another turn than the one it is about: there it goes by itself, because it hides the pot and the amount to call. */
+  function brief(text, at) { say(text, at); if (text) setTimeout(() => { if (told === at) say('') }, READ) }
 
   async function move(type, chips, pressed) {
     if (!live()) return
     const mine = sent = key, body = { table: table.id, hand: turn.hand, revision: turn.revision, type, amount: chips }
     calm = performance.now() + CALM; setTimeout(draw, CALM + 10)
     let late = false      // another window was faster: this turn is over, and the next one is no place for such a refusal
-    const work = press(pressed, async () => { try { await post('/api/table/act', body); return true } catch (e) { late = e.code === 'not-your-turn'; throw e } }, (text) => { if (!late) say(text, performance.now()); else if (key === mine) say(text) }); draw()
+    const work = press(pressed, async () => { try { await post('/api/table/act', body); return true } catch (e) { late = e.code === 'not-your-turn'; throw e } }, (text) => { const now = performance.now(); if (key === mine) say(text, late ? 0 : now); else if (!late) brief(text, now) }); draw()
     if (!await work && sent === mine) sent = null      // refused: the turn is still there
     draw()
   }
@@ -173,17 +175,18 @@ export function createSeat({ online, replay }) {
     /** Esc while an amount is being chosen only leaves the field. */
     close() { const had = document.activeElement; if (had !== field && had !== slide) return false; had.blur(); return true },
     update(t, s) {
+      if (session.state === 'paused' && s.state !== 'paused') say('')      // "The game is paused" was the answer to a press in the moment in which another window paused it. Now it goes on
       table = t; session = s; turn = t.turn && !t.held ? obj(t.turn) : null
       const now = turn ? [s.id, t.id, turn.hand, turn.revision].join() : ''
       if (now !== key) {
         key = now; if (turn) { calm = Math.max(calm, performance.now() + SEEN); setTimeout(draw, SEEN + 10) }
-        const at = told, text = at && performance.now() - at < 1000 ? problem.textContent : ''      // what was told a moment ago stays for the next turn, but not for good: it hides the pot and the amount to call
+        const at = told, text = at && performance.now() - at < 1000 ? problem.textContent : ''      // what was told a moment ago stays for the next turn
         if (room()) {
           const word = isBet() ? 'Bet' : 'Raise to'; put(fieldName, word + ', in big blinds'); attr(slide, 'aria-label', word); attr(sizeRow, 'aria-label', word)
           attr(field, 'min', inField(turn.minRaiseTo, t.bb)); attr(field, 'max', inField(turn.maxRaiseTo, t.bb)); attr(slide, 'min', turn.minRaiseTo); attr(slide, 'max', turn.maxRaiseTo)
           const list = offered(); set((list.find((x) => x.percent === 33) ?? list[0])?.to ?? turn.minRaiseTo)      // a third of the pot, as before there were smaller ones
         }
-        say(text, at); if (text) setTimeout(() => { if (told === at) say('') }, READ)
+        brief(text, at)
       }
       keep(); show(bar, num(t.you) !== null && s.state !== 'stopped'); draw(); reveal()
     },

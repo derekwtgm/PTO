@@ -96,12 +96,25 @@ ui('two windows press in the same moment: "It is not your turn" never stands bes
   await d.page.unroute('**' + ACT.slice(5)); await d.page.click('.move.call'); await shut(d); assert.equal(asked(d).length, 3)
 })
 
+ui('another window pauses in the same moment: "The game is paused" does not stand beside "Your turn" when it goes on', { scene: 'your-turn', allow: FAILED_REQUEST }, async (d) => {
+  for (const button of ['.move.call', '.move-head button']) {
+    await ready(d); clearTimeout(d.f.pushTimer); d.f.pushTimer = 1; d.f.pause(); await d.page.click(button); await d.says('#move-problem', 'The game is paused. Press Resume first.'); d.f.pushTimer = null; d.f.push(); await d.says('.move-head [role=status]', /^Paused/)
+    await d.page.click('#do-resume'); await ready(d); assert.equal(await red(d), false, button); assert.match(await seen(d), TURN)
+  }
+})
+
 ui('a sentence about the turn before does not hide the pot and the amount to call of the next one', { scene: 'your-turn', allow: FAILED_REQUEST }, async (d) => {
   // the limits of an amount belong to one turn
   await d.page.fill('#move-amount', '0.1'); await d.page.press('#move-amount', 'Enter'); await d.says('#move-problem', /^Please enter an amount from /); other(d); await news(d); assert.equal(await red(d), false, 'the old limits'); assert.match(await seen(d), TURN); assert.equal(await d.$('move-amount').getAttribute('aria-invalid'), null)
   // why a press did not count: time to read it, then the usual words come back by themselves
   other(d); d.f.untilTurn(); await d.page.click('.move.call'); await d.says('#move-problem', 'The table has moved on. Look at it again, then choose.'); d.f.pushTimer = null; d.f.push(); await d.drawn(); assert.equal(await red(d), true, 'time to read it'); const from = Date.now()
   await d.page.waitForFunction(() => document.querySelector('#move-problem').hidden); assert.ok(Date.now() - from > 1500, 'it was gone after ' + (Date.now() - from) + ' ms'); assert.match(await seen(d), TURN); assert.match(await can(d), /call/)
+  // the same when the reason itself is slow, or no answer comes at all, and the next turn is there before it
+  for (const [reason, end] of [['The table has moved on. Look at it again, then choose.', (r, response) => r.fulfill({ response })], [/The app did not answer|connection/i, (r) => r.abort()]]) {
+    let send = null; await d.page.route('**' + ACT.slice(5), async (r) => { const response = await r.fetch(); await new Promise((ok) => { send = ok }); await end(r, response) })
+    other(d); d.f.untilTurn(); await d.page.click('.move.call'); while (!send) await d.page.waitForTimeout(20); d.f.pushTimer = null; d.f.push(); await d.drawn(); assert.equal(await red(d), false); send(); await d.says('#move-problem', reason); const from = Date.now()
+    await d.page.waitForFunction(() => document.querySelector('#move-problem').hidden, null, { timeout: 15000 }); assert.ok(Date.now() - from > 1500, 'it was gone after ' + (Date.now() - from) + ' ms'); assert.match(await seen(d), TURN); await d.page.unroute('**' + ACT.slice(5)); await ready(d)
+  }
 })
 
 ui('an answer that does not come: the page says so, and nothing is sent twice', { scene: 'your-turn', allow: FAILED_REQUEST }, async (d) => {

@@ -196,8 +196,8 @@ test('who goes out gets a place and its prize, and the last player the first one
       const { players } = g.record(), gone = players.filter((p) => !p.stack), left = players.filter((p) => p.stack), entry = ({ seat }, place, equal) => ({ seat, you: over.you === true && seat === 0, place, shared: equal > 1, prize: sum(prizes.slice(place - 1, place - 1 + equal)) / equal })
       for (const p of gone) { const equal = gone.filter((x) => x.before === p.before).length; all.push(entry(p, left.length + 1 + gone.filter((x) => x.before > p.before).length, equal)); shared += equal > 1 } together += gone.length > 1
       if (left.length === 1) all.push(entry(left[0], 1, 1)); all.sort((a, b) => a.place - b.place || a.seat - b.seat); check()      // at once, before the end of the tournament is told
-      // a problem breaks the tournament off: what the user has got stays
-      if (over.you && !broken && result(all) && left.length > 1) { g.renew(); last = result(all); all = []; broken++; check() }
+      // a problem breaks the tournament off: what the user has got stays, and the winner of the one before does not stand beside it
+      if (over.you && !broken && won && result(all) && left.length > 1) { assert.notEqual(g.lastWinner, null); g.renew(); last = result(all); all = []; broken++; check(); assert.equal(g.view().tournament.lastWinner, null) }
     }
     assert.ok(won > 5, 'only ' + won + ' tournaments')
   }

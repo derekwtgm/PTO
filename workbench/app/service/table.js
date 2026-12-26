@@ -78,7 +78,11 @@ class GameTable {
   }
 
   /** After a problem that makes the current hand unusable: fresh cards and stacks. */
-  renew() { this.last = this.#places().find((x) => x.you) || this.last; this.round++; this.#setUp() }
+  renew() {
+    const all = this.#places(), mine = all.find((x) => x.you)
+    if (mine) { this.last = mine; if (all[0].place > 1) this.lastWinner = null }      // a tournament that was broken off has no winner, and the one before had another
+    this.round++; this.#setUp()
+  }
 
   /** Who is out of the tournament, and who has won it. A place is certain as soon as the hand is over. */
   #places() { return this.#session ? placesOf(this.#session.finishers, this.config) : [] }
