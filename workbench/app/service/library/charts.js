@@ -121,7 +121,7 @@ function usual(word, position, names, from, to) {
   }
 }
 
-/** Checks what a chart is asked for. ante: 'none', 'each' (0.1 BB from everybody) or 'big' (1 BB from the big blind); anteBB: another size. */
+/** Checks what a chart is asked for. ante: 'none', 'each' (0.1 BB from everybody) or 'big' (1 BB from the big blind); anteBB: another size. prizes and others: as in spot.js; in the address of a chart they are text. */
 function wanted({ kind = 'cash', players = 6, depthBB = 100, ante = 'none', anteBB, position, facing = 'nothing', from, toBB, version = '5.41', effort = 2, prizes = null, others = null } = {}) {
   const number = (x) => typeof x === 'string' && x.trim() ? Number(x) : x; [players, depthBB, anteBB, toBB, effort] = [players, depthBB, anteBB, toBB, effort].map(number)
   if (!['cash', 'tournament'].includes(kind)) no('bad-chart', 'Choose a cash game or a tournament.')
@@ -133,9 +133,12 @@ function wanted({ kind = 'cash', players = 6, depthBB = 100, ante = 'none', ante
   const names = LABELS[players], where = typeof position === 'string' ? position.toUpperCase() : '', seat = names.indexOf(where)
   if (seat < 0) no('bad-chart', 'Choose the position that has to act: ' + names.join(', ') + '.')
   if (!(from === undefined || from === null || names.includes(from))) no('bad-chart', 'Choose a player of this table: ' + names.join(', ') + '.')
-  const base = { kind, sb: SB, bb: BB, ante: ante === 'none' ? 0 : Math.round((anteBB ?? (ante === 'big' ? 1 : 0.1)) * BB), anteType: ante, dealer: 0, stacks: Array.from({ length: SEATS }, (_, i) => i < players ? Math.round(depthBB * BB) : 0), prizes, others, actions: [] }
-  return { base, names, position: where, line: usual(facing, where, names, from, toBB), version, effort, ask: { kind, players, depthBB, ante, ...(anteBB === undefined ? {} : { anteBB }), position: where, version, ...(prizes ? { prizes, others } : {}), ...(effort === 3 ? { effort } : {}) } }
+  // checked at once, so that a wrong prize is named here; the menu of a chart takes a situation that is not possible for a line that cannot happen
+  const base = spot.check({ kind, sb: SB, bb: BB, ante: ante === 'none' ? 0 : Math.round((anteBB ?? (ante === 'big' ? 1 : 0.1)) * BB), anteType: ante, dealer: 0, stacks: Array.from({ length: SEATS }, (_, i) => i < players ? Math.round(depthBB * BB) : 0), prizes, others, actions: [], unknown: ['chips'] })
+  return { base, names, position: where, line: usual(facing, where, names, from, toBB), version, effort, ask: { kind, players, depthBB, ante, ...(anteBB === undefined ? {} : { anteBB }), position: where, version, ...(base.prizes ? { prizes: base.prizes, others: base.others } : {}), ...(effort === 3 ? { effort } : {}) } }
 }
+/** What the chips are played for, for the words of a chart: without it, kept charts with other prizes look the same. */
+const playedFor = ({ prizes, others }) => prizes ? ', ' + (prizes.length > 4 ? prizes.length + ' prizes' : (prizes.length > 1 ? 'prizes ' : 'one prize ') + prizes.map((x) => cut(x, 2) + '%').join(', ')) + (others ? ', ' + sum(others.map((x) => x.players)) + ' players at other tables' : '') : ''
 
 /**
  * Plays a line: everybody who is not named folds. Where a raise has no size it stops and wants one: { i (number of the step), situation }. Returns { situation (its actor is the position), done (the steps, limps and
@@ -205,22 +208,22 @@ function create({ node, decision, each, slots, job, result, now, here }) {
 
   /** Solver 5.39 has learned nothing: each of the 169 starting hands is asked for. */
   async function byHand(situation, { signal, progress }) {
-    let at = null, done = 0
+    let at = null, notes = null, done = 0
     const list = await each(Array.from({ length: CLASSES }, (_, c) => c), slots(), signal, async (c, stop) => {
-      const x = await decision({ ...situation, cards: cardsOf(c) }, { version: '5.39', signal: stop }); at ??= x.at; progress(++done / CLASSES, 'Asking solver 5.39: hand ' + done + ' of ' + CLASSES); return x.answer
+      const x = await decision({ ...situation, cards: cardsOf(c) }, { version: '5.39', signal: stop }); at ??= x.at; notes ??= x.notes; progress(++done / CLASSES, 'Asking solver 5.39: hand ' + done + ' of ' + CLASSES); return x.answer
     })
     const choices = list[0].choices.map(({ type, amount }) => ({ type, amount })), of = (a, c) => a.choices.find((x) => x.type === c.type && x.amount === c.amount)
-    return { at, answer: { version: '5.39', build: list[0].build, method: 'played', gap: 0, unit: list[0].unit, ms: sum(list.map((a) => a.ms)), choices, ranges: null,
+    return { at, notes, answer: { version: '5.39', build: list[0].build, method: 'played', gap: 0, unit: list[0].unit, ms: sum(list.map((a) => a.ms)), choices, ranges: null,
       shares: choices.map((c) => list.map((a) => a.type === c.type && a.amount === c.amount ? 1000 : 0)), values: choices.map((c) => list.map((a) => of(a, c)?.value ?? null)), noise: choices.map((c) => list.map((a) => of(a, c)?.se ?? null)) } }
   }
 
   /** The chart itself. Returns what is remembered and shown, or null when more than "most" hands would have to be played out for it. */
   async function make(o, { signal, progress = () => {}, most = Infinity }) {
-    const { situation, steps, line, push } = await reach(o, signal), { version, effort, position, ask } = o, own = version === '5.41', notes = [], part = (from, to) => (x, text) => progress(from + x * (to - from), text)
+    const { situation, steps, line, push } = await reach(o, signal), { version, effort, position, ask } = o, own = version === '5.41', part = (from, to) => (x, text) => progress(from + x * (to - from), text)
     if (push && version === '5.40') no('no-values', '5.40 cannot say what every hand is worth, so it has no chart for all-in or fold. Choose 5.41 or 5.39.')
-    const found = version === '5.39' ? await byHand(situation, { signal, progress }) : await node(situation, { version, effort, signal, progress: part(0, push ? 1 : ASKED), want: push ? ['values'] : [], runs: push ? RUNS.push : 1 }), { at } = found
+    const found = version === '5.39' ? await byHand(situation, { signal, progress }) : await node(situation, { version, effort, signal, progress: part(0, push ? 1 : ASKED), want: push ? ['values'] : [], runs: push ? RUNS.push : 1 }), { at } = found, notes = found.notes.slice()
     let { answer } = found; const open = answer.shares[0].filter((x) => x < 0).length, one = open === 1
-    if (version === '5.39') notes.push('5.39 does not know what has happened in the hand. It sees only cards, chips and the pot. The percentages count all starting hands, also those that ' + position + ' would not hold here any more.')
+    if (version === '5.39') notes.push('The percentages count all starting hands, also those that ' + position + ' would not hold here any more.')
     if (version === '5.40') notes.push('What the players can hold comes from solver 5.41.')
     if (push) {
       answer = pushOnly(answer, at)
@@ -231,7 +234,7 @@ function create({ node, decision, each, slots, job, result, now, here }) {
       const found = answer.played?.length ?? 0, left = open - found
       notes.push((one ? 'One starting hand was' : open + ' starting hands were') + ' never learned by ' + version + ' in this situation.' + (found ? ' For ' + (one ? 'it' : 'them') + ' the best move was found by playing the hand out, which is less certain.' : '') + (own && left ? ' The solver found no result for ' + (one ? 'it' : left + ' of them') + '.' : ''))
     }
-    const words = position + ': ' + (steps.length ? phrase(steps) : 'everybody before has folded') + (push ? ', only all-in or ' + answer.choices[0].type : '') + ' (' + ask.players + ' players, ' + cut(ask.depthBB, 2) + ' BB)'
+    const words = position + ': ' + (steps.length ? phrase(steps) : 'everybody before has folded') + (push ? ', only all-in or ' + answer.choices[0].type : '') + ' (' + ask.players + ' players, ' + cut(ask.depthBB, 2) + ' BB' + playedFor(ask) + ')'
     return result(words, { ...ask, facing: line }, version, { bb: at.bb, spot: at.situation, here: here(at), strategy: strategy(answer, at), notes })
   }
 

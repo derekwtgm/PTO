@@ -97,6 +97,15 @@ test('prizes, other tables and what is known about the others stand in the quest
   const old = ask(BASE, { version: '5.39', also: [300] }); assert.equal(old.numbers[4], 300); assert.equal(ask(BASE, { version: '5.39' }).numbers[4], 100); assert.equal(ask(BASE, { version: '5.39', also: [1] }).numbers[4], 100)
 })
 
+test('prizes and players at other tables can be text, as a user writes them; what is no number is refused and never guessed', () => {
+  const paid = (prizes, others) => { const s = spot.check({ ...BASE, kind: 'tournament', prizes, others }); return [s.prizes, s.others] }, of = (...list) => list.map(([players, stackBB]) => ({ players, stackBB })), bad = (prizes, others, pattern) => refuses({ kind: 'tournament', prizes, others }, pattern)
+  for (const text of ['50, 30, 20', '50,30,20', ' 50 30 20 ', '50%; 30%; 20%', '50 %, 30 %, 20 %', '50\n30\n20', '50,, 30, 20,']) assert.deepEqual(paid(text), [[50, 30, 20], null], text); assert.deepEqual(paid('28; 17; 5,5'), [[28, 17, 5.5], null], 'between semicolons a comma is a decimal point'); assert.deepEqual(paid('28, 17, 5.5, .5'), [[28, 17, 5.5, 0.5], null]); assert.deepEqual([paid(''), paid('  ', ' ')], [[null, null], [null, null]])
+  assert.deepEqual(paid('60, 40', '12 x 25, 3 x 8.5')[1], of([12, 25], [3, 8.5])); for (const text of ['12x25,3x8.5', '12 X 25; 3 * 8,5', '12\u00d725 3 \u00d7 8.5']) assert.deepEqual(paid('60, 40', text)[1], of([12, 25], [3, 8.5]), text)
+  for (const text of ['half', '50, x', '50, 30-20', '1e1', '50, Infinity', '-5', '50 30 2 0 1', '%', '0x10', '9'.repeat(5001)]) bad(text, '', /must be percent, the first place first/); for (const text of ['12', '12 x', 'x 25', '12 with 25', '12 x 25 x 3', '1.5 x 20', '3 x 8,5', '0 x 20', '12 x 25%x']) bad('60, 40', text, /for example 12 x 25/)
+  // the same check for rake and prizes stands alone, for a hand that is filled in later
+  assert.deepEqual(spot.money({ kind: 'cash', bb: 100, rakePercent: 5, rakeCapBB: 3 }), { rakePercent: 5, rakeCapBB: 3, prizes: null, others: null }); assert.throws(() => spot.money({ kind: 'cash', bb: 100, prizes: '60, 40' }), /cash game has no prizes/); assert.throws(() => spot.money({ kind: 'cash', bb: 100, rakePercent: 51 }), /between 0 and 50 percent/)
+})
+
 test('what a text does not say about its game goes along with the situation, and every version tells it', () => {
   const RAKE = 'The rake of this game is not known and was not counted.', PRIZES = 'Counted in chips, because the prizes are not known.', o = { play: 'r250 f c k r300 c k k r600 c' }, none = { rakePercent: null, rakeCapBB: null }, of = (h, step = 4) => spot.fromHand(story(h), step), told = (s, version) => spot.question(s, { version }).missing
   const cash = of({ ...o, rules: none }), chips = of({ ...o, kind: 'tournament' }); assert.deepEqual([cash.unknown, chips.unknown], [['rake'], ['prizes']]); assert.equal(cash.rakePercent, 0)
@@ -105,6 +114,8 @@ test('what a text does not say about its game goes along with the situation, and
   const { unknown, ...bare } = cash; assert.equal(spot.question(cash).wire, spot.question(bare).wire); assert.deepEqual(told(bare), []); assert.deepEqual(spot.check(cash), cash); assert.deepEqual(told({ ...cash, actions: [...cash.actions, { type: 'raise', amount: 300 }], hero: 2, cards: '9c9d' }), [RAKE]); assert.deepEqual(told(spot.play({ ...cash, ranges: { 2: 'QQ+' } }).situation), [RAKE])
   // it is gone as soon as somebody fills it in, and nothing else can stand there
   for (const s of [{ ...cash, rakePercent: 5 }, { ...cash, kind: 'tournament' }, { ...chips, prizes: [60, 40] }, { ...chips, kind: 'cash' }, { ...cash, unknown: ['toString', 'prizes', 7] }, { ...cash, unknown: 'rake' }, { ...cash, unknown: { 0: 'rake' } }]) { assert.deepEqual(told(s), []); assert.equal('unknown' in spot.check(s), false) }
+  // to a question of a training nobody has given prizes: that is something else than a text that does not know them
+  assert.deepEqual([of({ ...o, kind: 'tournament', origin: 'training' }).unknown, told(of({ ...o, kind: 'tournament', origin: 'training' }))], [['chips'], ['Counted in chips, because no prizes are given.']]); assert.equal(of({ ...o, kind: 'tournament', origin: 'training', rules: { rakePercent: 0, prizes: [60, 40] } }).unknown, undefined)
   // who knows the game says so: the simulator, and a hand that was saved with its rules. There no prizes means that the first place gets everything
   for (const h of [{ ...o, rules: { rakePercent: 0 } }, { ...o, rules: { rakePercent: 5, rakeCapBB: 3 } }, { ...o, kind: 'tournament', origin: 'simulator' }, { ...o, kind: 'tournament', origin: 'you' }, { ...o, kind: 'tournament', rules: { ...none, prizes: [60, 40] } }]) assert.equal(of(h).unknown, undefined, JSON.stringify(h))
 })

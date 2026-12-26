@@ -4,7 +4,7 @@
 //
 // A scenario, as the page gets it and sends it:
 //   { id, name, text, ready (true: it comes with the app), kind 'cash' | 'tournament',
-//     situation { sb, bb, ante, anteType, straddle, rakePercent, rakeCapBB, prizes, others (all as in spot.js), players (2 to 8), depthBB [from, to] (big blinds of a player),
+//     situation { sb, bb, ante, anteType, straddle, rakePercent, rakeCapBB, prizes, others (all as in spot.js; text is possible there too), players (2 to 8), depthBB [from, to] (big blinds of a player),
 //       mixed (true: every player has another depth, false: all have the same one), stacksBB (null, or the big blinds of each player: first the dealer, then clockwise; then depthBB does not count) },
 //     position 'any' | ['BTN', …], street 'any' | ['flop', …],
 //     filters { pot: ['3bet', …], … }: the names of FILTERS. Of one name any of its values is enough, all names must fit. A name without values stands for everything and is left out,
@@ -151,7 +151,7 @@ function tableOf(scenario, draw) {
   const others = Array.from({ length: n - 1 }, (_, i) => i + 1), at = (seat) => names[(seat - dealer - first + 2 * n) % n], known = {}
   if (styles?.one) known[of(others)] = styles.one; else if (styles) for (const seat of others) if (styles.all || styles[at(seat)]) known[seat] = styles.all || styles[at(seat)]
   const { players, depthBB, mixed, stacksBB, ...rules } = g
-  return { spot: { kind: scenario.kind, ...rules, dealer, stacks, hero: 0, styles: known }, seat: 0, street, position }
+  return { spot: { kind: scenario.kind, ...rules, dealer, stacks, hero: 0, styles: known, unknown: ['chips'] }, seat: 0, street, position }
 }
 
 // ------------------------------------------------------------------ the ready-made ones

@@ -224,6 +224,15 @@ test('a question becomes a hand of the library: all cards, the move of the user 
   assert.ok(seen.has('overtrue') && seen.has('bettingtrue') && seen.has('bettingfalse'), [...seen].join()); assert.ok(T.ctx.parts.hands.list().length >= 13); const { hand } = (await T.look(id, 1)).answer; T.stores.find((s) => s.has(hand)).remove([hand]); assert.equal((await T.look(id, 1)).answer.hand, null, 'the hand was deleted'); await T.close()
 })
 
+test('a tournament without prizes counts chips: every judgement says so, and so does the hand that is kept; with prizes nobody has to say it', async () => {
+  const T = trainer(player()), CHIPS = 'Counted in chips, because no prizes are given.', prizes = { kind: 'tournament', situation: { players: 3, depthBB: 15, prizes: '50, 30, 20', others: '4 x 20' } }
+  for (const [seed, scenario, want] of [[5, 'ready-short-stack', [CHIPS]], [6, { kind: 'tournament', situation: { players: 3, depthBB: 15 } }, [CHIPS]], [7, prizes, undefined]]) {
+    const v = await T.start(scenario, 1, seed), { id } = v.session, { answer } = await T.answer(id, 1, moveOf(v.question)); assert.deepEqual(answer.judgement.notes, want, JSON.stringify(scenario)); assert.deepEqual(v.scenario.situation.others, want ? null : [{ players: 4, stackBB: 20 }])
+    const h = T.ctx.parts.hands.get((await T.call('POST training/keep', { id, question: 1 })).hand); assert.deepEqual(spot.untold(spot.fromHand(h, h.actions.length - 1)), want ?? [])
+  }
+  await T.close()
+})
+
 test('a judgement with the values that are known already is the same as one that asks the solver', async () => {
   const solver = player(), L = library(solver), h = story({ stacks: [10000, 4000, 10000], play: 'r250 f c k r300 r900 c', cards: { 0: 'AhKd', 2: '9h9d' } }), s = spot.fromHand(h, 5), known = await L.study.decision(s, { effort: 3, judge: true }), { legal } = spot.play(s), had = solver.asked.length
   for (const { type, amount } of known.answer.choices) assert.deepEqual(await L.study.weigh(s, { type, amount }, { known, hands: false }), await L.study.weigh(s, { type, amount }, { hands: false })); assert.equal(solver.asked.length, had + known.answer.choices.length, 'only those without the values ask'); assert.deepEqual(known.notes, [])

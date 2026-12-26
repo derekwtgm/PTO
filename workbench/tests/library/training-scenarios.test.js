@@ -13,7 +13,7 @@ test('what is missing in a scenario gets the usual value, and one word is as goo
   const x = S.check({ name: '  My\n  river ', text: ' a  b ', kind: 'tournament', situation: { ante: 100, prizes: [50, 30, 20], others: [{ players: 3, stackBB: 12 }], players: 3, depthBB: 20 }, position: 'BTN', street: ['river', 'flop'], filters: { facing: 'bet', pot: ['3bet', 'raised'], left: [], cards: null, suits: 'any' }, styles: { BB: 'wild', SB: null }, difficulty: 'close' })
   assert.deepEqual([x.name, x.text, x.kind, x.position, x.street, x.filters, x.styles, x.difficulty], ['My river', 'a b', 'tournament', ['BTN'], ['flop', 'river'], { facing: ['bet'], pot: ['raised', '3bet'] }, { BB: 'wild' }, 'close'])
   assert.deepEqual([x.situation.anteType, x.situation.prizes, x.situation.others, x.situation.depthBB], ['each', [50, 30, 20], [{ players: 3, stackBB: 12 }], [20, 20]])
-  assert.deepEqual(S.check(x), x, 'a tidy scenario stays as it is')
+  assert.deepEqual(S.check(x), x, 'a tidy scenario stays as it is'); const typed = S.check({ kind: 'tournament', situation: { prizes: '50, 30, 20', others: '3 x 12' } }); assert.deepEqual([typed.situation.prizes, typed.situation.others], [x.situation.prizes, x.situation.others], 'as the form sends them'); assert.deepEqual([S.check({ kind: 'tournament', situation: { prizes: '', others: '' } }).situation].map((y) => [y.prizes, y.others]), [[null, null]])
   assert.deepEqual([S.check({ position: LABELS[6], street: ['preflop', 'flop', 'turn', 'river'], filters: { left: ['2', '3', '4', '5+'] }, styles: { all: 'learned' } })].map((y) => [y.position, y.street, y.filters, y.styles]), [['any', 'any', {}, null]], 'everything is the same as any')
   assert.equal(S.check({ situation: { stacksBB: [10, 20.5, 30] } }).situation.players, 3)
 })
@@ -40,6 +40,12 @@ test('every table has the user at seat 0 and at the wanted position, whatever th
     assert.equal(Object.keys(at.spot.styles).length, LABELS[n].slice(0, 2).includes(position) ? 1 : 2, 'the user has no style')
   }
   const exact = S.check({ situation: { stacksBB: [10, 20, 30, 40.55], bb: 200, sb: 100 } }); for (const position of LABELS[4]) { const { spot: s } = S.tableOf({ ...exact, position: [position] }, luck(3)), at = spot.play(s).positions, of = (name) => s.stacks[Object.entries(at).find(([, x]) => x === name)[0]]; assert.deepEqual(['BTN', 'SB', 'BB', 'UTG'].map(of), [2000, 4000, 6000, 8110]) }
+})
+
+test('a tournament without prizes counts chips, and every question that comes from it says so', () => {
+  const told = (x) => spot.untold(spot.play(S.tableOf(S.check(x), luck(5)).spot).situation), CHIPS = ['Counted in chips, because no prizes are given.']
+  assert.deepEqual(told({ kind: 'tournament' }), CHIPS); assert.deepEqual(told({ kind: 'cash' }), []); assert.deepEqual(told({ kind: 'tournament', situation: { prizes: [65, 35] } }), []); assert.deepEqual(told({ kind: 'tournament', situation: { prizes: '65, 35', others: '4 x 30' } }), [])
+  assert.deepEqual(S.READY.filter((x) => x.kind === 'tournament' && !x.situation.prizes).map(told).flat(), Array(S.READY.filter((x) => x.kind === 'tournament' && !x.situation.prizes).length).fill(CHIPS[0]))
 })
 
 test('positions, streets and depths come evenly; one style sits at another seat each time', () => {

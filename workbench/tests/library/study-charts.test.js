@@ -124,6 +124,23 @@ test('the bar of such a chart grows with the hands that are played out, it is no
   await L.close()
 })
 
+test('a tournament chart is calculated with the prizes and the players at other tables that are given, and without them it says that chips are counted', async () => {
+  const S = new Told((q) => invented(q, { utility: q.args[0] === '--node541' && read(q).sections.prizes ? 'ICM' : 'chips' })), L = library(S), base = { kind: 'tournament', players: '6', depthBB: '15', ante: 'each', position: 'BTN' }, CHIPS = 'Counted in chips, because no prizes are given.'
+  const chart = async (o) => { S.asked.length = 0; const got = await L.call('GET /api/library/chart', { ...base, ...o }); return got.job ? L.finished(got) : got }, told = () => S.asked.map((q) => [read(q).sections.prizes, read(q).sections.field])
+  // the address has text: percent, and "players x big blinds of each"
+  const top = await chart({ prizes: '50, 30,20' }); assert.deepEqual(told(), [[[[5000, 3000, 2000]], undefined]]); assert.equal(top.strategy.evUnit, 'prize'); assert.deepEqual(top.notes, []); assert.deepEqual([top.ask.prizes, top.ask.others, top.spot.prizes, 'unknown' in top.spot], [[50, 30, 20], null, [50, 30, 20], false]); assert.equal(top.words, 'BTN: everybody before has folded (6 players, 15 BB, prizes 50%, 30%, 20%)')
+  const bubble = await chart({ prizes: '28 17 12 9 7 5.5 4.5 3.5 2.5% 2.5 2 2 1.5 1.5 1.5', others: '7 x 15; 3x8.5', facing: 'CO raise 2' }); assert.deepEqual(told(), [[[[2800, 1700, 1200, 900, 700, 550, 450, 350, 250, 250, 200, 200, 150, 150, 150]], [[1500, 7, 850, 3]]]]); assert.deepEqual(bubble.spot.others, [{ players: 7, stackBB: 15 }, { players: 3, stackBB: 8.5 }]); assert.match(bubble.words, /, 15 prizes, 10 players at other tables\)$/)
+  // the menu asks for the sizes of a raise in the same game, and what was found can be asked for again as it stands
+  S.asked.length = 0; await L.call('GET /api/library/chart/options', { ...base, position: 'BB', prizes: '50,30,20', others: '6x15' }); assert.ok(S.asked.length > 0); assert.ok(told().every(([p, f]) => String(p) === '5000,3000,2000' && String(f) === '1500,6')); assert.deepEqual(charts.wanted(top.ask).base.prizes, [50, 30, 20])
+  // no prizes: nothing else than chips can be counted, and that is said here and wherever somebody goes on from here
+  for (const more of [{}, { prizes: '' }, { prizes: ' ', others: '' }]) { const plain = await chart(more); assert.deepEqual(told(), [[undefined, undefined]]); assert.deepEqual(plain.notes, [CHIPS]); assert.equal('prizes' in plain.ask, false); assert.deepEqual((await L.call('POST /api/library/node', { spot: { ...plain.spot, actions: [...plain.spot.actions, { type: 'fold' }] } })).notes, [CHIPS]) }
+  for (const version of ['5.40', '5.39']) { assert.ok((await chart({ version })).notes.includes(CHIPS), version); assert.ok((await chart({ version, prizes: '50,30,20', others: '6x15' })).notes.some((x) => x === version + ' does not know other tables. It counts chips here, not prizes.'), version) }
+  assert.deepEqual((await chart({ kind: 'cash' })).notes, []); assert.deepEqual((await chart({ prizes: '100' })).notes, [], 'the winner takes everything: then chips are what counts')
+  // nonsense is refused in plain words, by the menu too
+  for (const [o, words] of [[{ prizes: 'half' }, /must be percent, the first place first/], [{ prizes: '20,30,50' }, /no place may get more than the one before it/], [{ prizes: '50,-3' }, /must be percent/], [{ prizes: '80,40' }, /more than 100 percent/], [{ prizes: Array(301).fill(0.1).join() }, /at most 300 prizes/], [{ prizes: '65,35', others: 'many' }, /players at other tables: give up to 10 groups/], [{ prizes: '65,35', others: '3x4x5' }, /at other tables/], [{ others: '12x25' }, /only when there are prizes/], [{ kind: 'cash', prizes: '65,35' }, /cash game has no prizes/]]) for (const name of ['chart', 'chart/options']) await assert.rejects(L.call('GET /api/library/' + name, { ...base, ...o }), says('bad-situation', words), JSON.stringify(o))
+  await L.close()
+})
+
 test('the menu names every line, and only possible ones', async () => {
   const L = library(new Told((q) => invented(q))), menu = async (o) => L.call('GET /api/library/chart/options', o), ids = (m, id) => m.facing.find((g) => g.id === id)?.list.map((x) => x.id) || []
   const bb = await menu({ players: '6', depthBB: '100', position: 'BB' }); assert.deepEqual(bb.positions, LABELS[6]); assert.deepEqual(bb.facing.map((g) => g.id), ['limp', 'raise', 'all-in', 'squeeze', 'cold', '4-bet']); assert.equal(ids(bb, 'raise').length, 5 * 2); assert.deepEqual(ids(bb, 'all-in'), ['UTG', 'HJ', 'CO', 'BTN', 'SB'].map((x) => x + ' all-in')); assert.equal(ids(bb, 'squeeze').length, 10)
