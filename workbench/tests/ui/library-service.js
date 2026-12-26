@@ -97,7 +97,7 @@ class Library {
     const frames = this.frames(h)
     return h.actions.map((a, step) => {
       const f = frames.filter((x) => x.actions.length === step && x.status !== 'result').pop(), s = f.seats[a.seat], fresh = f.street !== a.street, top = fresh ? 0 : Math.max(...f.seats.map((x) => x.bet)), bet = fresh ? 0 : s.bet, all = s.stack + bet
-      return { step, seat: a.seat, position: a.position, street: a.street, type: a.type, amount: a.amount, paid: a.paid, allIn: a.allIn, pot: f.pot, toCall: Math.min(top - bet, s.stack), currentBet: top, bet, stack: s.stack, players: f.seats.filter((x) => !x.out && !x.folded).length, legal: { canCheck: top === bet, callAmount: Math.min(top - bet, s.stack), canRaise: all > top, minRaiseTo: Math.min(all, Math.max(2 * top, top + h.bb)), maxRaiseTo: all } }
+      return { step, seat: a.seat, position: a.position, street: a.street, type: a.type, amount: a.amount, paid: a.paid, allIn: a.allIn, pot: f.pot, toCall: Math.min(top - bet, s.stack), currentBet: top, bet, stack: s.stack, players: f.seats.filter((x) => !x.out && !x.folded).length, legal: h.legal?.[step] || { canCheck: top === bet, callAmount: Math.min(top - bet, s.stack), canRaise: all > top, minRaiseTo: Math.min(all, Math.max(2 * top, top + h.bb)), maxRaiseTo: all } }
     })
   }
 

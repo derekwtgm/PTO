@@ -67,7 +67,7 @@ export class Judgement {
     this.node = el('div', { class: 'judged' }, el('p', { class: 'judged-word' }, this.mark, this.word), this.words, el('dl', { class: 'figures' }, fact('Lost'), fact('Chance error'), fact('Score')))
   }
   update(decision) {
-    const d = obj(decision), [word, sign] = JUDGED[d.word] || ['No result', 'off'], prize = d.evUnit === 'prize', known = !!JUDGED[d.word], lost = num(d.loss), blinds = num(d.lossBB)
+    const d = obj(decision), [word, sign] = JUDGED[d.word] || [str(d.title, 'No result'), 'off'], prize = d.evUnit === 'prize', known = !!JUDGED[d.word], lost = num(d.loss), blinds = num(d.lossBB)
     setIcon(this.mark, sign); attr(this.mark, 'data-mark', sign); put(this.word, word)
     const said = str(d.words), rest = said.startsWith(word + ': ') ? said.slice(word.length + 2) : said      // the word stands above the sentence already
     put(this.words, rest ? rest[0].toUpperCase() + rest.slice(1) : !known ? 'The solver found no result for this decision.' : d.word === 'best' ? 'The calculation sees nothing that is clearly better.' : SURE[d.sure] || 'How sure this is was not told.')
