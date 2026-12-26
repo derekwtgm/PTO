@@ -229,7 +229,8 @@ test('the test of four hours: the plan, and a short one with real tables', async
 test('the test of four hours goes on after it was cancelled, and after the program ended without warning; the user is asked', async () => {
   const p = parts({ plan: HOURS(6000, { gameMs: 3000 }) }), file = path.join(p.data, 'reports', KEPT), played = (pc, n) => until('some hands of the long part', () => pc.running && pc.session && /at full speed \(/.test(pc.view().text) && pc.session.view().session.totals.decisions > n, 20000)
   assert.throws(() => p.pc.start('hours', true), { code: 'no-test' }); await assert.rejects(p.pc.end(), { code: 'no-test' })
-  const first = p.pc.start('hours'); await played(p.pc, 8); await assert.rejects(p.pc.end(), { code: 'test-running' }); const { session } = p.pc; await p.pc.cancel(); await first
+  const first = p.pc.start('hours'); await played(p.pc, 8); await until('some time was counted and saved', () => fs.existsSync(file) && JSON.parse(fs.readFileSync(file, 'utf8')).test.played > 0, 20000)      // on a crowded computer some hands are played before the first look at the clock
+  await assert.rejects(p.pc.end(), { code: 'test-running' }); const { session } = p.pc; await p.pc.cancel(); await first
   let v = p.pc.view(); assert.equal(session.playing, false); assert.deepEqual([v.state, v.text], ['cancelled', 'You cancelled the test. What was measured until then is kept.']); assert.deepEqual([v.unfinished.canGoOn, v.unfinished.minutes, v.unfinished.of], [true, 0, 0]); assert.match(v.unfinished.text, /^The test of 6 seconds is not finished\. Measured so far: \d seconds?\. You cancelled the test\. It can go on where it stopped\.$/)
   const one = JSON.parse(fs.readFileSync(file, 'utf8')).test; assert.ok(one.hands >= 0 && one.times.length > 3 && one.stopped); assert.throws(() => p.pc.start('hours'), { code: 'test-unfinished' }); assert.equal(p.pc.running, false)
   // other tests can be made meanwhile
