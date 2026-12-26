@@ -2,7 +2,7 @@
 // How the study library is connected to the service: its addresses, its part of the state, the room its requests have, and its end. The library here is a
 // stand-in; the real one has its own tests (tests/library). (On Linux; with EMW_WINE the Windows files under Wine.)
 const test = require('node:test'), assert = require('node:assert/strict'), fs = require('node:fs'), path = require('node:path'), http = require('node:http')
-const { WINE, wait, until, programFolder, withFakePlatform, Service, request } = require('./helpers.js')
+const { WINE, wait, until, programFolder, withFakePlatform, Service, request, raw } = require('./helpers.js')
 
 const open = [], start = async (o = {}) => { const s = await Service.start(o); open.push(s); return s }
 test.afterEach(async () => { for (const s of open.splice(0)) if (!s.exit) { s.child.stdin?.end(); await s.ended } })
@@ -48,6 +48,9 @@ test('its requests have more room, and all others have as much as before', async
   const status = async (where, n) => { const r = await post(where, n); if (r.status === 413) { assert.equal(r.json.code, 'too-big'); assert.match(r.json.message, where.startsWith('/api/library/') ? /^This is too much at once\. Divide it, / : /Reload the page and try again\.$/) } else if (r.status === 200) assert.equal(r.json.size, n); return r.status }
   assert.deepEqual([await status('/api/library/hand/change', 64 * KB), await status('/api/library/hand/change', 64 * KB + 1)], [200, 413])
   assert.deepEqual([await status('/api/library/import', 64 * KB + 1), await status('/api/library/import', 8192 * KB), await status('/api/library/import', 8192 * KB + 1)], [200, 200, 413], 'a text of 4 MB fits, also when every sign of it needs two')
+  // the page can send a long text to its end, so it sees the answer; something without measure is refused before it is sent
+  assert.deepEqual([await status('/api/library/import', 40000 * KB), await status('/api/library/hand/change', 500 * KB)], [413, 413])
+  const head = (where, n) => raw(s.port, 'POST ' + where + ' HTTP/1.1\r\nHost: 127.0.0.1:' + s.port + '\r\nAuthorization: Bearer ' + s.token + '\r\nContent-Length: ' + n + '\r\n\r\n{'); for (const [where, n] of [['import', 65537 * KB], ['hand/change', 513 * KB]]) assert.match((await head('/api/library/' + where, n)).text, /^HTTP\/1\.1 413 /)
   for (const where of ['/api/session/start', '/api/table/hint', '/api/settings', '/api/profile/save']) assert.deepEqual([(await post(where, 16 * KB)).status !== 413, await status(where, 16 * KB + 1)], [true, 413], where)
   assert.equal((await s.state()).session.state, 'idle')
 })

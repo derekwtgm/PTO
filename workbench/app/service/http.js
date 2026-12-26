@@ -49,12 +49,16 @@ function listFiles(dir) {
 function readBody(req, limit) {
   return new Promise((resolve, reject) => {
     const tooBig = () => reject(refusal(413, 'too-big', limit > BODY_LIMIT ? 'This is too much at once. Divide it, and add the parts one after the other.' : 'This request is too large. Reload the page and try again.'))
-    if (Number(req.headers['content-length']) > limit) return tooBig()
+    const gone = () => reject(refusal(400, 'gone', 'The request was not finished.')), length = Number(req.headers['content-length'])
+    req.on('error', gone); req.on('close', gone)
+    if (length > limit) {
+      // A browser that is cut off while it is still sending does not show the answer. So where long texts are expected, one that is too long may be sent to its end.
+      if (limit > BODY_LIMIT && length <= 8 * limit) req.on('end', tooBig).resume(); else tooBig()
+      return
+    }
     const parts = []
     let size = 0
     req.on('data', (part) => { size += part.length; if (size > limit) tooBig(); else parts.push(part) })
-    const gone = () => reject(refusal(400, 'gone', 'The request was not finished.'))
-    req.on('error', gone); req.on('close', gone)
     req.on('end', () => {
       const wrong = () => reject(refusal(400, 'bad-json', 'The program did not understand this request. Reload the page and try again.'))
       if (!size) return resolve({})

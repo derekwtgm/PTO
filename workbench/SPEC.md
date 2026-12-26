@@ -492,7 +492,9 @@ s.playing                                            // true in checking/running
 
 Loopback only (127.0.0.1), random port. `Host` must be `127.0.0.1:<port>` (or `localhost:<port>`), any `Origin` must be
 our own, every `/api/` request needs `Authorization: Bearer <token>` (constant-time compare). Bodies are JSON, at most
-16 KiB, under `/api/library/` 64 KiB, and for `/api/library/import` 8 MiB (a text of 4 MB can be twice as long as JSON). Static files come from a fixed list. Headers on every answer: `Cache-Control: no-store`,
+16 KiB, under `/api/library/` 64 KiB, and for `/api/library/import` 8 MiB (a text of 4 MB can be twice as long as JSON).
+What is longer is answered with 413 `too-big`; under `/api/library/` the page may first send it to its end (up to eight times the limit), because a browser
+that is cut off while it is sending does not show the answer. Static files come from a fixed list. Headers on every answer: `Cache-Control: no-store`,
 `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, `Cross-Origin-Resource-Policy: same-origin`,
 `X-Frame-Options: DENY` and
 
