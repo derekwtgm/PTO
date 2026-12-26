@@ -204,7 +204,7 @@ also 1  amount    effort 1  3    style 1  0..8
 - `also`: a choice that is valued too but never chosen, for the review of the user's own play: 1 = to call, else a raise
   (whole bet). A raise to more than anybody can match is the same bet as one to all that can be matched. The solver would value the two differently, so the
   question names the lower one, and in the decision the choice has the amount the user has bet.
-- `effort` is 2 at the tables (then the section is missing) and 3 for help and review (4.6).
+- `effort` is 2 at the tables (then the section is missing), 1 for the second and 0 for the third try when an answer to the same decision could not be used (it came too late, for example), and 3 for help and review (4.6).
 - `style`: a practice opponent acts (0 `learned`, 1 `calls`, 2 `tight`, 3 `wild`, 4 `random`, 5 `shoves`, 6 `folds`, 7 `raises`, 8 `big`). Nothing is calculated, so he is told nothing about the
   others and there is no `also` and no `effort`.
 - the actions of the hand so far in order: 0 fold, 1 check or call, 2 raise to `to`. The solver replays the hand with the rules of

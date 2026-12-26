@@ -71,6 +71,15 @@ test('a table whose solver is too slow is tried three times and then waits, the 
   assert.ok(history.events.some((e) => e.code === 'held:too-slow' && e.table === 3))
 })
 
+test('after an answer that came too late less is calculated, so a busy computer does not put the table on hold', async () => {
+  const asked = []; let slow = false
+  const { s, history } = session((q) => { if (q.reading) return {}; asked.push([slow, q.effort]); return { delay: 1, never: slow && q.effort > 0 } })
+  s.start({ ...MAX, tables: 1 }); await until(() => actions(s) > 30); assert.ok(asked.every(([, effort]) => effort === 2), 'the usual effort'); slow = true
+  await until(() => s.view().session.totals.late >= 4, 15000); slow = false; const n = actions(s); await until(() => actions(s) > n + 20); const v = s.view(); s.stop()
+  assert.ok(!history.events.some((e) => e.code.startsWith('held')), 'the table never waited for the user'); assert.equal(v.tables[0].held, null)
+  const then = asked.filter(([x]) => x).map(([, effort]) => effort); assert.deepEqual(then.slice(0, 6), [2, 1, 0, 2, 1, 0], 'less each time, and the usual effort again for the next decision'); assert.ok(asked.slice(-10).every(([, effort]) => effort === 2))
+})
+
 test('unusable answers hold the table; if every table is held, play pauses; Resume tries them all again', async () => {
   let bad = false
   const { s } = session(() => ({ delay: 1, reply: (r) => bad ? { ...r, amount: 1 } : r })); s.start({ ...MAX, tables: 3 }); await until(() => state(s) === 'running'); bad = true

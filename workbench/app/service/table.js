@@ -12,6 +12,7 @@ const { Refusal, SyncError } = require('./errors.js')
 
 const RANKING = ['a high card', 'a pair', 'two pair', 'three of a kind', 'a straight', 'a flush', 'a full house', 'four of a kind', 'a straight flush']
 const YOU = 0                          // the seat of the user
+const USUAL = 2                        // so much 5.41 calculates for a decision at a table (0 to 4, see wire541)
 /** The bets and raises that are offered to him after the flop, as parts of the pot (after a call): the sizes that 5.41 looks at too. */
 const POT_SIZES = Object.freeze([[0.2, '20 % of the pot'], [0.25, 'a quarter of the pot'], [1 / 3, 'a third of the pot'], [0.5, 'half the pot'], [2 / 3, 'two thirds of the pot'], [0.75, 'three quarters of the pot'], [1, 'the pot'],
   [1.25, '125 % of the pot'], [1.5, 'one and a half times the pot'], [2, 'twice the pot']])
@@ -155,7 +156,7 @@ class GameTable {
    * The question to the solver for the player to act. also: a choice that is valued too; effort: how much is calculated (decision.js, wire541).
    * Its chance follows from the seed, the hand and the number of actions before it, so the same table always plays the same.
    */
-  question(id, { also = 0, effort = 2, version, style = null } = {}) {
+  question(id, { also = 0, effort = USUAL, version, style = null } = {}) {
     const view = capture(this.t), at = mixed(tableSeed(this.seed, this.id, this.round) ^ Math.imul(this.handNo, 0x9e3779b1)), luck = { roll: mixed(at ^ (this.actions.length * 2 + 1)) % 1000, seed: mixed(at ^ (this.actions.length * 2 + 0x10000)) }
     if (!version) ({ version, style = null } = this.sits(view.seat))
     return ask(version, id, view, this.#hand(), { luck, also, effort, style, prizes: this.prizes, field: this.#field, ...this.#known(), build: this.build })
@@ -186,9 +187,12 @@ class GameTable {
     return { hands, z, least, seats: seats.flatMap((x, seat) => { if (!x) return []; const { seen, ...told } = x; return [{ seat, position: this.positions[seat] || null, ...told }] }) }
   }
 
-  /** One ticket for the player to act: at most one action, within the time limit. An older ticket of this table becomes worthless. The user has no limit. */
-  issue(id, turnStarted) {
-    const q = this.question(id), mine = this.yours
+  /**
+   * One ticket for the player to act: at most one action, within the time limit. An older ticket of this table becomes worthless. The user has no limit.
+   * tries: how many answers to this decision could not be used, most often because the computer was busy: each time 5.41 is asked to calculate less.
+   */
+  issue(id, turnStarted, tries = 0) {
+    const q = this.question(id, { effort: Math.max(0, USUAL - tries) }), mine = this.yours
     const ticket = Object.freeze({ id, table: this.id, hand: this.handNo, revision: this.t.revision, seat: q.view.seat, wire: q.wire, version: q.version, by: mine ? 'you' : 'solver', turnStarted, expires: mine ? Infinity : turnStarted + LIMIT_MS })
     this.#issued.set(ticket, q); this.#open = ticket
     return ticket

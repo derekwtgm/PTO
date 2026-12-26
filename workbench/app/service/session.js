@@ -352,7 +352,7 @@ class Session extends EventEmitter {
 
   async #turn(run, t) {
     const g = t.game, began = this.#now(), id = this.#nextId()
-    const ticket = g.issue(id, began), abort = t.abort = new AbortController()
+    const ticket = g.issue(id, began, t.failures), abort = t.abort = new AbortController()
     this.#show(t, 'thinking', g.position(ticket.seat) + ' is thinking')
     let answer
     try { answer = await this.#solver.decide({ id, wire: ticket.wire, version: ticket.version, signal: abort.signal, deadline: ticket.expires }) } catch (e) {
