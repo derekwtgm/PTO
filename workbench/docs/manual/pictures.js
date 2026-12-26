@@ -286,9 +286,10 @@ async function take(address) {
       await view(1200, 1000); await part('training'); await page.waitForSelector('#train-start'); await page.locator('.choose-line', { hasText: 'Somebody bets on the flop' }).first().click(); await wait(500); await page.selectOption('#train-count', '50'); await page.click('#train-start')
       for (let n = 1; ; n++) {      // the page takes no press for an answer that comes too soon after a question has appeared
         await now(() => /Your turn/.test(document.querySelector('.training .move-head')?.textContent)); await wait(1200); await page.click('.train-moves .fold'); await now(judged); await wait(700)
-        const said = await page.locator('.training .study-side').innerText(), clear = !/ of 100 cases/.test(said)      // it always gives up. The best example: a call was better, and the solver never folds here itself. After 25 questions another clear mistake will do, at the end any
-        if (/^(Small mistake|Mistake)/.test(await page.locator('.training .move-head').first().innerText()) && await page.locator('.training .study-side .choices li').count() >= 4 && ((clear && (n > 25 || /Calling is worth/.test(said))) || n > 45)) break
-        if (n === 50) throw new Error('Fifty times it was no mistake to fold, or a big one'); await page.click('#train-next')
+        const said = await page.locator('.training .study-side').innerText(), word = await page.locator('.training .move-head').first().innerText(), clear = !/ of 100 cases/.test(said) && !(Number(said.match(/is worth about ([\d.]+) BB/)?.[1]) > 6)
+        // It always gives up. The best example: a call was better by a little, the solver never folds here itself, and there are several choices (against a bet there are often only two). After ten questions any clear mistake up to 6 BB will do, at the end any.
+        if (/istake/.test(word) && ((clear && /Calling is worth/.test(said) && !/^Big/.test(word) && await page.locator('.training .study-side .choices li').count() >= 4) || (clear && n > 10) || n > 45)) break
+        if (n === 50) throw new Error('Fifty times it was no mistake to fold'); await page.click('#train-next')
       }
       await shot('question', { clip: await around('#p-library', 8), places: { cards: ['.training .table .board', 0.5, -0.45], word: ['.training .study-side .judged-word', 0.5], come: ['.training .would-come', 0.72], hands: ['#train-explore', -0.04, 0.5], next: ['#train-next', 1.12] } }); await page.click('#train-end')
     },
