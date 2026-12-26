@@ -1,0 +1,66 @@
+'use strict'
+// Places in a hand for the stand-in of the study library (library-service.js): a situation is played with the rules of the app itself, and the strategy for all hands is invented,
+// but always the same for the same question. The forms are those of app/service/library/spot.js and charts.js.
+const { HandLedger } = require('../../app/engine/hand-ledger.js'), { LABELS, assign } = require('../../app/engine/position-map.js'), { UserError } = require('../../app/service/errors.js')
+
+const no = (code, message) => { throw new UserError(code, message) }, cut = (x, n = 1) => Math.round(x * 10 ** n) / 10 ** n, sum = (l) => l.reduce((a, b) => a + b, 0), blinds = (x, bb) => cut(x / bb, 2).toFixed(1).replace(/(\d\.\d\d)\d+/, '$1') + ' BB'
+const RANKS = '23456789TJQKA', PAIRS = [], KINDS = Array.from({ length: 169 }, () => []); for (let x = 1; x < 52; x++) for (let y = 0; y < x; y++) { const a = Math.max(x >> 2, y >> 2), b = Math.min(x >> 2, y >> 2), h = a === b || (x & 3) === (y & 3) ? a * 13 + b : b * 13 + a; KINDS[h].push(PAIRS.length); PAIRS.push([x, y, h]) }
+const cardsIn = (t) => (String(t || '').match(/../g) || []).map((c) => RANKS.indexOf(c[0]) * 4 + 'cdhs'.indexOf(c[1])), mixed = (n) => { let x = n | 0; x = Math.imul(x ^ x >>> 15, 0x2c1b3c6d); x = Math.imul(x ^ x >>> 12, 0x297a2d39); return (x ^ x >>> 15) >>> 0 }
+/** How strong a kind of hand is before the flop: 0 the best, 1 the worst, by the part of all hands that is better. */
+const STRENGTH = (() => { const worth = KINDS.map((_, h) => { const a = Math.floor(h / 13), b = h % 13, high = Math.max(a, b), low = Math.min(a, b); return a === b ? 26 + high * 2.4 : high * 1.7 + low + (a > b ? 3 : 0) - Math.min(4, high - low) * 0.8 }), order = worth.map((w, h) => [w, h]).sort((x, y) => y[0] - x[0]), out = Array(169); let n = 0; for (const [, h] of order) { out[h] = n / 1326; n += KINDS[h].length } return out })()
+
+/** Plays a situation: { spot (every field), here }. */
+function play(s) {
+  const spot = { kind: s.kind || 'cash', sb: s.sb, bb: s.bb, ante: s.ante || 0, anteType: s.ante ? s.anteType : 'none', straddle: s.straddle || 0, rakePercent: 0, rakeCapBB: 0, prizes: s.prizes ?? null, others: s.others ?? null, dealer: s.dealer, stacks: Array.from({ length: 8 }, (_, i) => s.stacks[i] || 0), hero: s.hero ?? null, cards: s.cards || null, board: s.board || '', actions: s.actions.map(({ type, amount = 0 }) => ({ type, amount })), ranges: s.ranges || {}, styles: s.styles || {} }
+  const { bb } = spot, all = cardsIn(spot.board), names = assign(spot.stacks.map((stack) => ({ occupied: stack > 0, stack })), spot.dealer).positionOf, L = new HandLedger({ seats: 8, button: spot.dealer, stacks: spot.stacks, sb: spot.sb, bb, ante: spot.ante, ...(spot.anteType === 'big' ? { anteType: 'big-blind' } : {}) }), history = [], deal = () => { while (L.status === 'awaiting-board') { const n = L.street === 0 ? 3 : 1, at = L.board.length; if (all.length < at + n) return; L.dealBoard(all.slice(at, at + n)) } }
+  if (new Set([...all, ...cardsIn(spot.cards)]).size < all.length + cardsIn(spot.cards).length) no('bad-spot', 'The same card is there twice.')
+  deal(); spot.actions.forEach((a, step) => {
+    const l = L.legal() || no('bad-spot', 'Action ' + (step + 1) + ' comes after the end of the hand. Take it out.'), who = names[L.actor], open = l.canCheck && L.street > 0; if (a.type === 'raise' && !(l.canRaise && a.amount >= l.minRaiseTo && a.amount <= l.maxRaiseTo)) no('bad-spot', 'Action ' + (step + 1) + ' is not possible: ' + who + ' cannot raise to ' + blinds(a.amount, bb) + ' here.')
+    const entry = { step, seat: L.actor, position: who, street: L.streetName, type: a.type, amount: a.amount, pot: L.pot, toCall: l.callAmount, paid: a.type === 'call' ? l.callAmount : a.type === 'raise' ? a.amount - L.p[L.actor].bet : 0 }
+    entry.words = who + ' ' + { fold: 'folds', check: 'checks', call: 'calls ' + blinds(entry.paid, bb), raise: (open ? 'bets ' : 'raises to ') + blinds(a.amount, bb) }[a.type]; L.apply({ seat: L.actor, type: a.type, amount: a.amount }); history.push(entry); deal()
+  })
+  const l = L.legal(), { actor, live } = L, missing = L.status === 'awaiting-board' ? (L.street ? 1 : 3) : 0, position = l ? names[actor] : null, cards = cardsIn(spot.cards)
+  const words = l ? { preflop: 'Before the flop', flop: 'Flop', turn: 'Turn', river: 'River' }[L.streetName] + ': ' + position + ' has to act' + (live.length === 2 ? ' against ' + names[live.find((i) => i !== actor)] : ', ' + live.length + ' players in the hand') + ', pot ' + blinds(L.pot, bb) + (l.canCheck ? ', nothing to call' : ', ' + blinds(l.callAmount, bb) + ' to call') : missing ? 'The ' + ['flop', 'turn', 'river'][L.street] + ' is missing: choose ' + (missing === 3 ? 'three cards' : 'one card') + '.' : 'The hand is over.'
+  return { spot, here: { words, status: l ? 'betting' : missing ? 'awaiting-board' : 'over', missing, street: L.streetName, actor, position, bb, pot: L.pot, toCall: l ? l.callAmount : 0, legal: l && { canCheck: l.canCheck, callAmount: l.callAmount, canRaise: l.canRaise, minRaiseTo: l.canRaise ? l.minRaiseTo : 0, maxRaiseTo: l.canRaise ? l.maxRaiseTo : 0 }, board: L.board.slice(), cards: cards.length ? cards : null,
+    players: L.p.flatMap((p, seat) => (names[seat] ? [{ seat, position: names[seat], stack: p.stack, bet: p.bet, total: p.total, folded: L.displayFolded(seat) }] : [])), history } }
+}
+
+/** The strategy for all hands at a place, invented. given: the hands that the user gave somebody, { seat: 1,326 weights } */
+function strategyOf({ here }, { version = '5.41', solved = false, values = false, given = {}, build = 'x' } = {}) {
+  const { street, actor, pot, bb, legal, board } = here, early = street === 'preflop', hands = early ? 169 : 1326, old = version === '5.40', kind = (i) => (early ? i : PAIRS[i][2]), dead = (i) => !early && PAIRS[i].slice(0, 2).some((c) => board.includes(c)), luck = (i, k = 0) => mixed(i * 131 + pot * 7 + k * 977 + (old ? 13 : 0)) % 1000 / 1000
+  const calls = legal.canCheck ? 'check' : 'call', big = Math.min(legal.maxRaiseTo, Math.max(legal.minRaiseTo, Math.round((early ? (here.toCall > bb ? 3.2 * here.toCall + pot * 0.4 : 2.5 * bb) : pot * 0.75) / 5) * 5)), sizes = legal.canRaise ? [...new Set([Math.min(legal.maxRaiseTo, Math.max(legal.minRaiseTo, Math.round(big * 0.5 / 5) * 5)), big, ...(legal.maxRaiseTo < 30 * bb || solved ? [legal.maxRaiseTo] : [])])] : []
+  const choices = [...(legal.canCheck ? [['check', 0]] : [['fold', 0], ['call', 0]]), ...sizes.map((x) => ['raise', x])].map(([type, amount]) => ({ type, amount })), after = { UTG: 0.17, 'UTG+1': 0.18, MP: 0.2, HJ: 0.22, CO: 0.3, BTN: 0.47, SB: 0.42, 'BTN/SB': 0.8, BB: 0.5 }[here.position] ?? 0.3
+  const good = (i) => (early ? STRENGTH[kind(i)] : (STRENGTH[kind(i)] * 0.5 + 0.5 * (PAIRS[i].slice(0, 2).some((c) => board.some((b) => b >> 2 === c >> 2)) ? 0.1 : 0.4 + luck(kind(i)) * 0.6))), unlearned = (i) => early && !old && here.history.filter((a) => a.type === 'raise').length > 1 && [12, 25].includes(i)
+  const shares = choices.map(() => Array(hands).fill(-1)); for (let i = 0; i < hands; i++) if (!dead(i) && !unlearned(i)) {
+    const g = good(i) + (luck(i, 1) - 0.5) * (old ? 0.12 : 0.06), raise = here.toCall > bb && early ? 0.07 : early ? after : 0.35, stay = early && here.toCall <= bb ? after : 0.4, n = Math.max(0, Math.min(1, (raise - g) * 6 + 0.5)), c = (1 - n) * (legal.canCheck ? 1 : Math.max(0, Math.min(1, (stay - g) * 6 + 0.5)) * (early && here.toCall <= bb ? 0.15 : 1)), part = choices.map((x) => (x.type === 'fold' ? 1 - n - c : x.type !== 'raise' ? c : 0))
+    if (sizes.length) sizes.forEach((x, k) => { part[choices.findIndex((y) => y.amount === x)] = n * (sizes.length === 1 ? 1 : k === 1 ? 0.6 + 0.2 * luck(i, 2) : (1 - 0.6 - 0.2 * luck(i, 2)) / (sizes.length - 1)) }); else part[choices.length - 1] += n
+    const whole = part.map((x) => Math.round(x * 1000)); whole[whole.indexOf(Math.max(...whole))] += 1000 - sum(whole); whole.forEach((x, k) => { shares[k][i] = x })
+  }
+  const live = here.players.filter((p) => !p.folded), weight = (i, seat, folds) => { const g = STRENGTH[kind(i)], edge = seat === actor && !here.history.some((a) => a.seat === seat) ? 2 : 0.55 - 0.1 * folds; return Math.max(0, Math.min(1000, Math.round((edge - g) * 5000))) }
+  const ranges = Object.fromEntries(live.map((p) => { const own = given[p.seat], acts = here.history.filter((a) => a.seat === p.seat && a.type !== 'fold').length; return [p.seat, Array.from({ length: hands }, (_, i) => (dead(i) ? 0 : own ? Math.round(1000 * (early ? sum(KINDS[i].map((c) => own[c])) / KINDS[i].length : own[i])) : weight(i, p.seat, Math.min(4, acts)))) ] }))
+  const size = (i) => (early ? KINDS[i].length : 1), own = ranges[actor], all = sum(own.map((x, i) => (shares[0][i] < 0 ? 0 : x * size(i)))), percent = (r) => { const n = r.map((x, i) => (dead(i) ? 0 : size(i))), q = sum(r.map((x, i) => x * x * n[i])); return q ? cut(sum(r.map((x, i) => x * n[i])) ** 2 / q / sum(n) * 100) : 0 }, worth = values || solved ? choices.map((c, k) => own.map((x, i) => (shares[0][i] < 0 ? null : c.type === 'fold' ? 0 : cut((0.45 - good(i)) * (c.type === 'raise' ? 6 : 4) + luck(i, k + 3) * 0.6, 3)))) : null
+  return { version, build, method: solved ? 'solved' : 'learned', gap: solved ? 0.0043 : 0, evUnit: 'bb', ms: 3.1, street, position: here.position, actor, pot, bb, hands, choices: choices.map((c, k) => ({ ...c, percent: all ? cut(sum(own.map((x, i) => (shares[k][i] < 0 ? 0 : x * size(i) * shares[k][i]))) / all / 10) : null })), shares, values: worth, noise: values && early ? worth.map((r) => r.map((x) => (x === null ? null : 0.12))) : null, ranges, players: live.map((p) => ({ seat: p.seat, position: p.position, percent: percent(ranges[p.seat]) })), unlearned: shares[0].filter((x, i) => x < 0 && !dead(i)).length }
+}
+
+// ---- charts: the place where a position has to act before the flop
+
+/** The situation of a chart. facing: "nothing", "CO raise 2.5", "BTN raise, SB call", with ", push" behind it for all-in or fold. */
+function chartSpot({ kind = 'cash', players = 6, depthBB = 100, ante = 'none', position, facing = 'nothing' }) {
+  const n = Number(players), names = LABELS[n]; if (!names?.includes(position)) no('bad-chart', 'Choose the position that has to act: ' + (names || []).join(', ') + '.')
+  const steps = facing.split(', ').filter((x) => !/^(nothing|push)$/.test(x)).map((x) => x.split(' ')), base = { kind, sb: 50, bb: 100, ante: ante === 'none' ? 0 : ante === 'big' ? 100 : 10, anteType: ante, dealer: 0, stacks: Array.from({ length: 8 }, (_, i) => (i < n ? Math.round(depthBB * 100) : 0)) }, actions = []
+  for (let k = 0; k < 40; k++) {
+    const at = play({ ...base, actions }), { here } = at, step = steps[0]; if (here.status !== 'betting' || here.street !== 'preflop') no('bad-chart', 'When everybody else folds, the big blind has won: there is nothing to decide.'); if (!step && here.position === position) return at
+    if (step?.[0] !== here.position) { if (here.position === position) no('bad-chart', position + ' has to act before ' + step[0] + '.'); actions.push({ type: here.legal.canCheck ? 'check' : 'fold' }); continue } steps.shift()
+    actions.push(/^(limp|call)$/.test(step[1]) ? { type: 'call' } : { type: 'raise', amount: step[1] === 'all-in' ? here.legal.maxRaiseTo : Math.max(here.legal.minRaiseTo, Math.min(here.legal.maxRaiseTo, step[2] ? Math.round(step[2] * 100) : here.history.some((a) => a.type === 'raise') ? 3 * here.toCall + 100 : 250)) })
+  }
+  return no('bad-chart', 'This cannot happen.')
+}
+/** The lists of the form: { positions, position, versions, limits, facing: [{ id, name, list: [{ id, words }] }] } */
+function chartOptions(q) {
+  const names = LABELS[Number(q.players)], at = names.indexOf(q.position), group = (id, name, list) => { const good = list.filter(([line]) => { try { chartSpot({ ...q, facing: line }); return true } catch { return false } }).map(([line, words]) => ({ id: line, words })); return good.length ? [{ id, name, list: good }] : [] }; if (at < 0) no('bad-chart', 'Choose the position that has to act: ' + names.join(', ') + '.')
+  const before = names.slice(0, at), after = names.slice(at + 1), depth = Number(q.depthBB)
+  return { positions: names, position: q.position, versions: ['5.41', '5.40', '5.39'], limits: { players: [2, 8], depthBB: [1, 1000] }, facing: [...group('first', 'Nobody has bet before', [['nothing', 'Everybody before has folded'], ...(q.version === '5.40' || depth > 50 ? [] : [['push', 'Everybody before has folded; only all-in or fold']])]), ...group('limp', 'Somebody has only called the big blind', before.map((x) => [x + ' limp', x + ' only calls the big blind'])), ...group('raise', 'Somebody has raised', before.flatMap((x) => (depth > 5 ? [2, 2.5, 3] : []).map((n) => [x + ' raise ' + n, x + ' raises to ' + n + ' BB']))),
+    ...group('all-in', 'Somebody has gone all-in', before.map((x) => [x + ' all-in', x + ' goes all-in'])), ...group('3-bet', 'You have raised, and somebody raises again (3-bet)', depth > 12 ? after.map((y) => [q.position + ' raise, ' + y + ' raise', q.position + ' raises, ' + y + ' raises again']) : [])] }
+}
+
+module.exports = { LABELS, PAIRS, KINDS, STRENGTH, cardsIn, play, strategyOf, chartSpot, chartOptions }

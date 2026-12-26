@@ -7,7 +7,9 @@ const TYPED_MS = 400, SOON_MS = 300, AGAIN_MS = 2500, STEPS = 50      // a text 
 /** How the others can play: the word for the app and what it means. The training gets the same list from the app. */
 export const STYLES = [['learned', 'Like the solver'], ['calls', 'Calls every bet, never raises'], ['tight', 'Plays only good hands'], ['wild', 'Raises every second time, with any cards'], ['random', 'Folds, calls or raises by chance'], ['shoves', 'Goes all-in with almost every second hand'],
   ['folds', 'Like the solver, but gives up more often'], ['raises', 'Like the solver, but raises more often'], ['big', 'Like the solver, but with larger bets']]
-export const share = (percent) => (num(percent) === null ? '' : percent.toFixed(1) + '%')
+const share = (percent) => (num(percent) === null ? '' : percent.toFixed(1) + '%')
+/** The items of a menu: [value, words] or { group, items: [[value, words], …] }. What is chosen stays chosen when it is still there. */
+export function options(box, all) { keyed(box, all, (x) => x.group ?? 'o' + x[0], (x) => ({ node: x.group ? el('optgroup', { label: x.group }) : el('option', { value: x[0] }) }), (v, x) => { if (x.group) options(v.node, x.items); else put(v.node, x[1]) }) }
 
 let known = [], knownRev = null
 /** The ranges that were kept and the examples of the app: [{ id, name, text, percent, ready }]. They are asked for again only when the library has changed since (rev). */
@@ -125,7 +127,7 @@ export function createRanges({ tell, online }) {
  * Hands and ways of playing do not go together: when the solver is told how somebody plays, it finds out itself which hands he has then.
  */
 export function createOpponents({ styles = true, changed = () => {} }) {
-  let players = [], ranges = [], want = {}      // want: seat -> { kind: 'range' | 'style' | 'text', value }
+  let players = [], actor = null, ranges = [], want = {}      // want: seat -> { kind: 'range' | 'style' | 'text', value }; actor: who has to act now, he gets no line
   const list = el('ul', { class: 'opponents' }), told = el('p', { class: 'hint', role: 'status', hidden: true }), node = el('div', { class: 'opponent-box' }, list, told), textOf = (w) => (w.kind === 'text' ? w.value.trim() : str(obj(ranges.find((r) => r.id === w.value)).text))
   function choose(p, value) {
     const [kind, rest] = [value.split(':')[0], value.slice(value.indexOf(':') + 1)]; put(told, '')
@@ -136,21 +138,20 @@ export function createOpponents({ styles = true, changed = () => {} }) {
     draw(); if (kind === 'text') list.known.get(p.seat).field.focus(); else changed()
   }
   const items = () => [['', 'As the solver sees it'], ...[['Your ranges', ranges.filter((r) => !r.ready).map((r) => ['range:' + r.id, r.name + ', ' + share(r.percent)])], ['Examples', ranges.filter((r) => r.ready).map((r) => ['range:' + r.id, r.name])], ['Ways of playing', styles ? STYLES.map(([word, name]) => ['style:' + word, name]) : []]].filter(([, x]) => x.length).map(([group, x]) => ({ group, items: x })), ['text:', 'Write the hands …']]
-  function options(box, all) { keyed(box, all, (x) => x.group ?? 'o' + x[0], (x) => ({ node: x.group ? el('optgroup', { label: x.group }) : el('option', { value: x[0] }) }), (v, x) => { if (x.group) options(v.node, x.items); else put(v.node, x[1]) }) }
   function draw() {
     const all = items()
-    keyed(list, players, (p) => p.seat, (p) => {
+    keyed(list, players.filter((p) => p.seat !== actor), (p) => p.seat, (p) => {
       const words = el('span'), box = el('select', { onchange: () => choose(v.p, box.value) }), field = el('input', { type: 'text', autocomplete: 'off', spellcheck: 'false', maxlength: '4000', placeholder: 'QQ+, AKs, AJo+', onchange: () => { if (want[v.p.seat]) { want[v.p.seat].value = field.value; changed() } } }), v = { p, words, box, field, node: el('li', {}, el('label', { class: 'one' }, words, box), field) }; return v
     }, (v, p) => { v.p = p; const w = want[p.seat], value = !w ? '' : w.kind === 'text' ? 'text:' : w.kind + ':' + w.value; put(v.words, str(p.position, 'Seat ' + (p.seat + 1))); options(v.box, all); if (v.box.value !== value) v.box.value = value; show(v.field, obj(w).kind === 'text'); attr(v.field, 'aria-label', 'The hands of ' + str(p.position)) })
     show(told, !!told.textContent)
   }
   return {
     node,
-    /** players: [{ seat, position }], in the order in which they are shown. What was chosen for a player who is not among them is forgotten. */
-    set(next) { players = arr(next); for (const seat of Object.keys(want)) if (!players.some((p) => String(p.seat) === seat)) delete want[seat]; draw() },
+    /** players: [{ seat, position }], in the order in which they are shown. What was chosen for a player who is not among them is forgotten. acts: the seat that has to act; what was chosen for it waits until it is another one's turn. */
+    set(next, acts = null) { players = arr(next); actor = acts; for (const seat of Object.keys(want)) if (!players.some((p) => String(p.seat) === seat)) delete want[seat]; draw() },
     async refresh(rev) { try { ranges = await rangeList(rev); draw() } catch (e) { if (!(e instanceof AppError)) console.error(e) } },
-    /** What was chosen, as a situation takes it: { ranges: { seat: text } }, { styles: { seat: word } } or nothing. */
-    value() { const by = (kind) => Object.fromEntries(Object.entries(want).filter(([, w]) => (w.kind === 'style') === (kind === 'style')).map(([seat, w]) => [seat, w.kind === 'style' ? w.value : textOf(w)]).filter(([, x]) => x)), ranged = by('range'), styled = by('style'); return Object.keys(styled).length ? { styles: styled } : Object.keys(ranged).length ? { ranges: ranged } : {} },
+    /** What was chosen for the seats that fit, as a situation takes it: { ranges: { seat: text } }, { styles: { seat: word } } or nothing. */
+    value(fits = () => true) { const by = (kind) => Object.fromEntries(Object.entries(want).filter(([seat, w]) => fits(Number(seat)) && (w.kind === 'style') === (kind === 'style')).map(([seat, w]) => [seat, w.kind === 'style' ? w.value : textOf(w)]).filter(([, x]) => x)), ranged = by('range'), styled = by('style'); return Object.keys(styled).length ? { styles: styled } : Object.keys(ranged).length ? { ranges: ranged } : {} },
     /** The same in words: "BTN: my range", for the note of a kept calculation. */
     words: () => Object.entries(want).map(([seat, w]) => { const name = w.kind === 'style' ? STYLES.find(([x]) => x === w.value)?.[1] : w.kind === 'range' ? obj(ranges.find((r) => r.id === w.value)).name : w.value; return name ? str(obj(players.find((p) => String(p.seat) === seat)).position) + ': ' + name : '' }).filter(Boolean).join('; '),
     clear() { want = {}; put(told, ''); draw() },

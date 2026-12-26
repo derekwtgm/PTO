@@ -210,11 +210,11 @@ function createMore({ tell, online, hand, name }) {
   }
 }
 
-/** A title and a button below a result: it stays in the library when the user wants it. */
-function createKeeper({ tell, online }) {
+/** A title and a button below a result: it stays in the library when the user wants it. where: what is said then */
+export function createKeeper({ tell, online, where = 'It is kept. You find it under "Calculations".' }) {
   let calculation = null, note = ''
   const title = el('input', { type: 'text', maxlength: '120', autocomplete: 'off' }), keep = button('Keep this calculation', () => press(keep, async () => { const had = row.contains(document.activeElement); await post('/api/library/calculation/keep', { id: calculation.id, title: title.value.trim(), note }); calculation = null; draw(); if (had) told.focus() }, tell), { 'data-busy': 'Keeping' }), told = el('p', { class: 'fine', role: 'status', tabindex: '-1' }), row = el('form', { class: 'review-options', onsubmit: (e) => { e.preventDefault(); if (!keep.disabled) keep.click() } }, field('Title', title), keep), node = el('div', { class: 'keeper' }, row, told)
-  function draw() { show(row, !!calculation); put(told, calculation ? '' : 'It is kept. You find it under "Calculations".'); enable() }
+  function draw() { show(row, !!calculation); put(told, calculation ? '' : where); enable() }
   const enable = () => able(keep, online() && !!calculation)
   return { node, enable, set(next, name, words = '') { calculation = str(obj(next).id) && obj(next).kept !== true ? next : null; note = words; title.value = name.slice(0, 120); draw() } }
 }
