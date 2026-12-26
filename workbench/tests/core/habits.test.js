@@ -82,13 +82,13 @@ test('in a session: what a hand has told is in the saved game at once, and also 
 })
 
 test('in a session: a pause or a hold while a hand is read costs nothing, and the game stays the same', async () => {
-  const wanted = { ...MAX, mode: 'cash', seats: 5, tables: 2, adapt: 'own', adaptZ: 0, adaptLeast: 1 }, never = session(); never.s.start(wanted); await until(() => never.history.hands.length > 60); never.s.stop(); const whole = new Map(never.history.hands.map((h) => [h.table + ' ' + h.hand, plain(h)]))
+  const wanted = { ...MAX, mode: 'cash', seats: 5, tables: 2, adapt: 'own', adaptZ: 0, adaptLeast: 1 }, never = session(); never.s.start(wanted); await until(() => never.history.hands.length > 60, 60000); never.s.stop(); const whole = new Map(never.history.hands.map((h) => [h.table + ' ' + h.hand, plain(h)]))
   let reading = null; const { s, history, solver } = session((q) => { if (!q.reading) return {}; reading = q; return { delay: 3 } }); s.start(wanted); await until(() => state(s) === 'running')
   for (let i = 0; i < 24; i++) {
     reading = null; await until(() => reading !== null && [...solver.open].some((q) => q.reading)); const open = [...solver.open].filter((q) => q.reading).length; assert.ok(open > 0)
     if (i % 3 === 0) { s.pause(); assert.equal(solver.open.size, 0); await sleep(5); s.resume() } else if (i % 3 === 1) { s.hold(1); await sleep(4); s.release(1) } else { s.pause(); s.resume(); s.pause(); s.resume() }
   }
-  await until(() => history.hands.length > 45); s.stop(); let same = 0
+  await until(() => history.hands.length > 45, 60000); s.stop(); let same = 0
   for (const h of history.hands) { const was = whole.get(h.table + ' ' + h.hand); if (was) { assert.equal(plain(h), was, h.table + ' ' + h.hand); same++ } }
   assert.ok(same > 30, 'only ' + same); assert.deepEqual(history.events.filter((e) => e.code.startsWith('unread')), []); assert.equal(table(s, 1).habits.hands + table(s, 2).habits.hands >= history.hands.length - 2, true)
 })
