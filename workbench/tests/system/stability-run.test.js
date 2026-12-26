@@ -3,7 +3,7 @@
 // goes on and knows everything; and an app that is ill on purpose (it stands still, does not answer, ends) is found out every time.
 //   EMW_INPUTS  folder with the pinned solver files; without it there is nothing to run
 // On a busy computer many answers come too late. Then the run rightly says "failed" for the limit of 99.9 %; these tests look at the other limits, and
-// the first one takes the solver version that needs the least work, the second one needs no solver, and both get more time before something is called a standstill.
+// then the first one plays one table with the solver version that needs the least work, and both get more time before something is called a standstill.
 const test = require('node:test'), assert = require('node:assert/strict'), fs = require('node:fs'), os = require('node:os'), path = require('node:path'), { spawn } = require('node:child_process')
 const { sessionsIn, auditFiles } = require('./audit.js'), { get } = require('./stability-files.js')
 
@@ -25,7 +25,7 @@ const app = (name) => { const dir = path.join(folder, name); require('../../tool
 const verdicts = (r) => Object.fromEntries(r.limits.map((l) => [l.id, l.verdict]))
 
 test('ended by force twice and stopped once, always while something is being done: it goes on, and all of it is checked', { skip }, async () => {
-  const work = path.join(folder, 'run'), one = await start([app('good'), work, '--minutes', '2', '--tables', '3', '--steps', 'pause,no-solver,hold,stop,kill-service', ...(CROWDED ? ['--slower', '4', '--solver', '5.39'] : [])], work, (l) => l.some((x) => x.t === 'step' && x.kind === 'no-solver')); assert.equal(one.signal, 'SIGKILL', one.text)
+  const work = path.join(folder, 'run'), one = await start([app('good'), work, '--minutes', '2', '--tables', CROWDED ? '1' : '3', '--steps', 'pause,no-solver,hold,stop,kill-service', ...(CROWDED ? ['--slower', '4', '--solver', '5.39'] : [])], work, (l) => l.some((x) => x.t === 'step' && x.kind === 'no-solver')); assert.equal(one.signal, 'SIGKILL', one.text)
   // at this moment the solver program is not at its place, and the service may still play. A second run in the same folder is refused, whatever it wants.
   assert.notEqual(get(path.join(work, 'result.json'))?.complete, true); const other = await start([app('other'), work], work); assert.equal(other.code, 2); assert.match(other.text, /There is a run in this folder already\. Go on with it: --continue/)
   const two = await start([work, '--continue'], work, (l) => l.some((x) => x.t === 'sample')); assert.equal(two.signal, 'SIGKILL', two.text); fs.appendFileSync(path.join(work, 'journal.jsonl'), '{"t":"sample","at":17')      // and the last line was only half written
