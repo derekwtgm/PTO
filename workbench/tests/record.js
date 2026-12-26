@@ -8,10 +8,11 @@
 //                             to it, and every hand is checked afterwards     windows-endurance=<minutes>  the same with the Windows files in Wine
 //                             After an interruption of any kind the same call goes on with it, so its folder in --work must be left alone
 //        long-run             are the tools of these two right? wrong records, an app that is ill on purpose, a run that is ended by force
-//        style=<seconds>      how the solver plays, four settings, so many seconds for each and each way of deciding (nothing to pass)
-//        matches=<seconds>    the solver against others, eleven matches, so many seconds for each (nothing to pass)
-//        tuning=<seconds>     what its calculation at the table adds to the learned strategy, 16 series, so many seconds for each (nothing to pass)
-//                             These two also need --old-source <folder source/native of EightMax-solver-5.39-source.zip>
+//        validation           the mathematical checks of solver 5.41 (tests/solver/validation.js); takes hours, a second call goes on with it
+//        matches=<seconds>    the solvers 5.41, 5.40 and 5.39 against each other and against the same reference players, 86 matches, so many seconds for
+//                             each (nothing to pass); a second call goes on with it. Also needs --old-source <folder source/native of EightMax-solver-5.39-source.zip>
+//        style=<seconds>      how the three versions play in the app, four settings, so many seconds for each (nothing to pass)
+//        matches-540=<seconds>, tuning-540=<seconds>     the measurements of release 6.13 for solver 5.40, as they were (also need --old-source)
 // Many tests measure time: nothing else should run meanwhile. results.json gets one entry for each part, replaced when a
 // part runs again. The folder names of this computer are replaced in everything that is kept.
 const fs = require('node:fs'), os = require('node:os'), path = require('node:path'), { spawn, spawnSync } = require('node:child_process'), { createHash } = require('node:crypto')
@@ -51,7 +52,7 @@ const group = (about, dir) => async (name) => {
 const linuxTree = () => { const dir = path.join(folder('linux'), 'program'), r = spawnSync(process.execPath, [path.join(ROOT, 'tools/tree.js'), 'linux', dir], { env: { ...process.env, EMW_INPUTS: inputs }, encoding: 'utf8' }); if (r.status !== 0) throw new Error(r.stderr); return path.join(dir, 'app') }
 
 const PARTS = {
-  solver: group('Live solver 5.40: rules, a game with a known solution, spots with a clear answer', 'solver'),
+  solver: group('Live solvers 5.41 and 5.40: rules, games with a known solution, situations with a clear answer', 'solver'),
   core: group('Decisions, tables, session, history, solver connection', 'core'),
   service: group('Service, self-checks, settings, security of the connection', 'shell'),
   library: group('Study library: files on the disk, hands, marks, texts, ranges', 'library'),
@@ -81,13 +82,22 @@ const PARTS = {
     const file = path.join(folder('style'), 'style.json'), { code, text } = await run(process.execPath, ['tests/system/style.js', linuxTree(), String(seconds), file]); if (code) { keep('style.txt', text); return { about: 'How the solver plays', where: LINUX, code } }
     keep('style.json', fs.readFileSync(file, 'utf8')); return { about: 'How the solver plays: a measurement, nothing to pass', where: LINUX, code, hands: json(file).settings.map((s) => s.hands) }
   },
-  async matches(name, seconds) {
-    const file = path.join(folder('matches'), 'matches.json'), { code, text } = await run(process.execPath, ['tests/solver/matches.js', path.join(inputs, 'linux/live540.dat'), options['old-source'], String(seconds), file]); keep('matches.txt', text)
-    if (!code) keep('matches.json', fs.readFileSync(file, 'utf8')); return { about: 'The live solver against 5.39 and simple players: a measurement, nothing to pass', where: LINUX, code }
+  /** Both write their file after every step and go on with what is missing, so their folder is never emptied here. */
+  async validation(name) {
+    const file = path.join(work, name, 'validation.json'); fs.mkdirSync(path.dirname(file), { recursive: true }); const { code, text } = await run(process.execPath, ['tests/solver/validation.js', path.join(inputs, 'linux/live541.dat'), path.join(inputs, 'linux/live540.dat'), file]); keep('validation.txt', text)
+    if (fs.existsSync(file)) keep('validation.json', fs.readFileSync(file, 'utf8')); const parts = Object.values(fs.existsSync(file) ? json(file).parts : {}); return { about: 'Mathematical checks of solver 5.41', where: LINUX, code, passed: parts.filter((p) => p.ok).length, total: parts.length, skipped: 0 }
   },
-  async tuning(name, seconds) {
-    const file = path.join(folder('tuning'), 'tuning.json'), { code, text } = await run(process.execPath, ['tests/solver/tuning.js', path.join(inputs, 'linux/live540.dat'), options['old-source'], String(seconds), file]); keep('tuning.txt', text)
-    if (!code) keep('tuning.json', fs.readFileSync(file, 'utf8')); return { about: 'What the calculation at the table adds to the learned strategy: a measurement, nothing to pass', where: LINUX, code }
+  async matches(name, seconds) {
+    const file = path.join(work, name, 'matches.json'); fs.mkdirSync(path.dirname(file), { recursive: true }); const { code, text } = await run(process.execPath, ['tests/solver/matches541.js', path.join(inputs, 'linux/live541.dat'), path.join(inputs, 'linux/live540.dat'), options['old-source'], String(seconds), file]); keep('matches.txt', text)
+    if (fs.existsSync(file)) keep('matches.json', fs.readFileSync(file, 'utf8')); return { about: 'Solver 5.41, 5.40 and 5.39 against each other and against reference players: a measurement, nothing to pass', where: LINUX, code, matches: fs.existsSync(file) ? json(file).matches.length : 0 }
+  },
+  async 'matches-540'(name, seconds) {
+    const file = path.join(folder(name), 'matches.json'), { code, text } = await run(process.execPath, ['tests/solver/matches.js', path.join(inputs, 'linux/live540.dat'), options['old-source'], String(seconds), file]); keep(name + '.txt', text)
+    if (!code) keep(name + '.json', fs.readFileSync(file, 'utf8')); return { about: 'Solver 5.40 against 5.39 and simple players: a measurement, nothing to pass', where: LINUX, code }
+  },
+  async 'tuning-540'(name, seconds) {
+    const file = path.join(folder(name), 'tuning.json'), { code, text } = await run(process.execPath, ['tests/solver/tuning.js', path.join(inputs, 'linux/live540.dat'), options['old-source'], String(seconds), file]); keep(name + '.txt', text)
+    if (!code) keep(name + '.json', fs.readFileSync(file, 'utf8')); return { about: 'What the calculation at the table of solver 5.40 adds to its learned strategy: a measurement, nothing to pass', where: LINUX, code }
   },
   async stability(name, minutes) {
     const dir = folder('stability'), file = path.join(dir, 'result.json'), { code, text } = await run(process.execPath, ['tests/system/soak.js', linuxTree(), path.join(dir, 'data'), String(minutes), '10', file]); keep('stability.txt', text); keep('stability.json', fs.readFileSync(file, 'utf8')); const r = json(file)

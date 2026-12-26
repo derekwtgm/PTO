@@ -63,7 +63,7 @@ async function check(round, goOn, open) {
 }
 /** What the next session plays: the kinds of games take turns, everything else is drawn. */
 function draw(round) {
-  const mode = ['practice', 'tournament', 'cash'][round % 3], seats = round % 4 < 2 ? 8 : pick([2, 3, 4, 6, 7]), c = { tables: T, mode, seats, stackBB: pick([15, 25, 50, 100]), speed: 'max', seed: null, solver: '5.40' }
+  const mode = ['practice', 'tournament', 'cash'][round % 3], seats = round % 4 < 2 ? 8 : pick([2, 3, 4, 6, 7]), c = { tables: T, mode, seats, stackBB: pick([15, 25, 50, 100]), speed: 'max', seed: null, solver: '5.41' }
   if (Math.random() < 0.35) c.stacks = Array.from({ length: seats }, () => pick([12, 20, 35, 60, 150]))
   c.ante = pick(mode === 'cash' ? ['each', 'none'] : ['each', 'each', 'big', 'none'])
   if (mode === 'tournament') { c.blinds = pick(['fixed', 'rising', 'turbo', 'own']); c.levelHands = pick([4, 8]); if (c.blinds === 'own') c.levels = [{ sb: 10, bb: 20, ante: 0, hands: 6 }, { sb: 15, bb: 30, ante: 5, hands: 6 }, { sb: 50, bb: 100, ante: 10, hands: 10 }]; c.payouts = seats < 4 ? 'winner' : pick(['winner', 'top2', 'top3', 'top4', 'own']); if (c.payouts === 'own') c.prizes = [60, 30, 10] }

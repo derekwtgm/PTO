@@ -188,11 +188,14 @@ hero's part (opened, called, 3-bet, defended, folded); last street; heads-up or 
 | POST `/api/library/review` | `{ ids, seat?: 'hero'\|'all', version?, against?: { seat: style \| range text } }` | `{ job }`, result in the hand |
 | POST `/api/library/compare` | `{ spot }` or `{ id, step }` | `{ job }`, calculation with one column per version 5.39, 5.40, 5.41 |
 | POST `/api/library/answer` | `{ spot, version?, effort?, also? }` | the values and shares of one decision (up to 5 s) |
+| POST `/api/library/spot` | `{ spot }` or `{ id, step }` | the situation put in order, who is to act and what is allowed: `{ spot, here, taken, … }`; nothing is calculated |
 | POST `/api/library/node` | `{ spot, solved?, values?, version? }` | strategy for all hands and the ranges (up to 10 s) |
 | GET `/api/library/calculations`, GET `/api/library/calculation?id=`, POST `/api/library/calculation/keep` `{ title, … }`, POST `…/delete` `{ id }` | | saved calculations: question, answer, version and build of the solver, time |
+| POST or GET `/api/library/chart` | players, depth, position, what happened before, version | the chart of a place before the flop, or `{ job }` when hands must be played out |
+| GET `/api/library/chart/options` | the same | the menus: depths, positions, and the usual bets after what is chosen already |
 | GET `/api/library/ranges`, POST `/api/library/range/save` `{ name, text }`, POST `…/delete` `{ id }`, POST `/api/library/range/read` `{ text }` | | `range/read` turns text into 169 and 1,326 weights and back into tidy text |
-| GET `/api/library/scenarios`, POST `/api/library/scenario/save`, POST `…/delete` | | section 3.6 |
-| POST `/api/library/training/start` `{ scenario or its id, questions }`, POST `…/answer` `{ id, question, type, amount }`, POST `…/skip`, POST `…/end`, GET `/api/library/training?id=` | | one question at a time, without what the user may not know; the reply to an answer holds the judgement |
+| GET `/api/library/scenarios`, POST `/api/library/scenario/save`, POST `…/delete`, POST `…/from` `{ id, step }` (made from a decision of a hand, not saved) | | section 3.6 |
+| POST `/api/library/training/start` `{ scenario or its id, questions }`, POST `…/answer` `{ id, question, type, amount }`, POST `…/skip`, POST `…/end`, POST `…/delete` `{ id }`, POST `…/keep` `{ id, question, title?, note? }` (the hand of a question goes to the library), GET `/api/library/training?id=` | | one question at a time, without what the user may not know; the reply to an answer holds the judgement |
 | GET `/api/library/progress` | `days= kind=` | numbers for each day and for each part (street, position, pot type, stack depth) |
 
 ### 3.5 Judging a decision

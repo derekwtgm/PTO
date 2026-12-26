@@ -82,7 +82,7 @@ function createWork({ tell, online }) {
 
 // ---- the part "Hands"
 
-const PAGE = 50, SOON_MS = 300, AGAIN_MS = 2500, LARGEST = 4e6, FILE = 1e8      // hands on a page; how soon the list is asked for again after a change and after a failure; how large a text for one request and a file with hands may be
+const PAGE = 50, SOON_MS = 300, AGAIN_MS = 2500, PART = 2e6, LARGEST = 4e6, FILE = 1e8      // hands on a page; how soon the list is asked for again after a change and after a failure; a large file goes in parts of this size, so that the answer to one never takes long; how large a single hand and a whole file may be
 const SORTS = [['newest', 'Newest first'], ['oldest', 'Oldest first'], ['added', 'Added last'], ['pot', 'Largest pot'], ['won', 'Largest win'], ['lost', 'Largest loss'], ['loss', 'Largest mistake']]
 const PERIODS = [['', 'At any time'], ['1', 'Today'], ['7', 'In the last 7 days'], ['30', 'In the last 30 days'], ['365', 'In the last 12 months']], MISTAKES = [['', 'Any'], ['0.5', '0.5 BB or more'], ['2', '2 BB or more'], ['5', '5 BB or more'], ['10', '10 BB or more']]
 
@@ -241,10 +241,10 @@ function bytesOf(text, from = 0, to = text.length) { let n = 0; for (let i = fro
 /** The line with the number of a hand in the texts of other programs: "Hand #123", "Game ID: 123", "Hand no. 12", "Hand history for game 123456". The app looks for the same (service/library/text.js). */
 const HEAD = /\b(?:hand|game)(?:\b[^#"]{0,12}#|\s?-?id\b\W{0,4}| (?:no|nr|number)\b\W{0,4}|\s(?=\d{4}))\s*[A-Z]{0,4}\d/i
 /**
- * A text that is too large for one request, cut where a hand begins: [{ text, line, bytes }], line = so many lines stand before this part. A file that the app has written has one hand
+ * A large text, cut where a hand begins: [{ text, line, bytes }], line = so many lines stand before this part. A file that the app has written has one hand
  * in each line. In other texts an empty line stands before a hand, and its number in one of the first lines. So everything that was saved here can be read again, also a whole library.
  */
-export function cut(text, most = LARGEST) {
+export function cut(text, most = PART) {
   const own = /^[\s\ufeff]*[[{]/.test(text), out = []; let bytes = 0, empty = true, from = { here: 0, line: 0, bytes: 0 }, start = from, block = from      // where this part, its last hand and the last lines without an empty one begin
   for (let here = 0, end, line = 0; here < text.length; here = end, line++) {
     end = text.indexOf('\n', here) + 1 || text.length; const blank = text.charCodeAt(here) <= 32 && !text.slice(here, end).trim()

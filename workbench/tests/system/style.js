@@ -1,6 +1,6 @@
 'use strict'
-// How do the two ways of deciding play? Not a test, there is nothing to pass. Four tables play practice hands with the real solver
-// through the app's own parts: first 5.40, then 5.39 with the same cards. Measured is how often players take part, raise, go
+// How do the three versions of the solver play? Not a test, there is nothing to pass. Four tables play practice hands with the real solver
+// through the app's own parts: 5.41, 5.40 and 5.39 with the same cards. Measured is how often players take part, raise, go
 // all-in and show their cards, how long a decision takes, and how far the estimates are from what the chips really brought.
 //   node tests/system/style.js <built app folder> <seconds for each setting and solver> <result.json>
 const fs = require('node:fs'), path = require('node:path'), [, , program, seconds, out] = process.argv
@@ -31,14 +31,14 @@ async function one(solver, { seats, stackBB }, version) {
   }
   return { solver: version, seats, stackBB, hands: hands.length, handsWithAllInPercent: percent(hands.filter((h) => of(h).some((d) => d.allIn)).length, hands.length), handsWithAllInBeforeFlopPercent: percent(hands.filter((h) => of(h).some((d) => d.allIn && before(d))).length, hands.length),
     eachPlayerPercent: { putsChipsInBeforeFlop: share('in'), raisesBeforeFlop: share('raised'), goesAllIn: share('allIn'), showsCards: share('shown') }, handsThatReachTheFlopPercent: percent(hands.filter((h) => h.board.length >= 3 && of(h).some((d) => !before(d))).length, hands.length),
-    decisions: all.length, late, refused, decisionTimeMs: { p50: tenth(times[times.length >> 1]), p95: tenth(times[Math.floor(times.length * 0.95)]), max: tenth(times.at(-1)) }, notLearnedPercent: version === '5.40' ? percent(all.filter((d) => d.learned === false).length, all.length) : undefined,
+    decisions: all.length, late, refused, decisionTimeMs: { p50: tenth(times[times.length >> 1]), p95: tenth(times[Math.floor(times.length * 0.95)]), max: tenth(times.at(-1)) }, notLearnedPercent: version !== '5.39' ? percent(all.filter((d) => d.learned === false).length, all.length) : undefined,
     averagePotBB: tenth(hands.reduce((a, h) => a + h.pot / h.bb, 0) / hands.length), betsWithEverything: allIn('raise'), callsWithEverything: allIn('call') }
 }
 
 ;(async () => {
   const info = JSON.parse(fs.readFileSync(path.join(app, 'build.json'), 'utf8')), { file, sha256, version, build, data } = info.solver
-  const solver = new Solver({ exe: path.join(app, file), sha256, build, version, data: { file: path.join(app, data.file), sha256: data.sha256 } }), settings = []
+  const solver = new Solver({ exe: path.join(app, file), sha256, build, version, data: data.map((d) => ({ ...d, file: path.join(app, d.file) })) }), settings = []
   await solver.verify(); const check = await solver.selfTest(); if (!check.ok) throw new Error('The solver does not work: ' + check.text)
-  for (const s of SETTINGS) for (const v of ['5.40', '5.39']) { const r = await one(solver, s, v); settings.push(r); console.log(JSON.stringify(r)) }
-  fs.writeFileSync(out, JSON.stringify({ about: 'How the solver plays: practice hands, four tables, the same cards for both ways of deciding', solver: info.solver, build: info.build, seed: SEED, secondsForEach: Number(seconds), settings }, null, 1) + '\n'); process.exit(0)
+  for (const s of SETTINGS) for (const v of ['5.41', '5.40', '5.39']) { const r = await one(solver, s, v); settings.push(r); console.log(JSON.stringify(r)) }
+  fs.writeFileSync(out, JSON.stringify({ about: 'How the solver plays: practice hands, four tables, the same cards for all three versions', solver: info.solver, build: info.build, seed: SEED, secondsForEach: Number(seconds), settings }, null, 1) + '\n'); process.exit(0)
 })().catch((e) => { console.error(e); process.exit(1) })

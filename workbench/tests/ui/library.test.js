@@ -229,9 +229,9 @@ for (const [width, height] of [[640, 360], [683, 467], [853, 480], [1024, 576], 
   }
 })
 
-// Every hand of this text takes a little more than one MB, so three of them fit into a request.
-ui('a file that is too large for one request is read in parts, each with whole hands; the lines are those of the file', { scene: 'library' }, async (d) => {
-  await open(d); await counts(d, 64); await d.page.click('#library-add'); const room = (' '.repeat(999) + '\n').repeat(1010), big = [1, 2, 3, 4, 5, 6, 7, 8].map((i) => 'hand #' + i + '\n' + room + (i === 5 ? 'nothing\n' : '') + '\n').join(''), at = big.split('\n').indexOf('nothing') + 1, sent = () => posted(d, 'import').map((x) => x.text)
+// Every hand of this text takes a little more than half a MB, so three of them fit into a part of two MB.
+ui('a large file is read in parts, each with whole hands; the lines are those of the file', { scene: 'library' }, async (d) => {
+  await open(d); await counts(d, 64); await d.page.click('#library-add'); const room = (' '.repeat(999) + '\n').repeat(501), big = [1, 2, 3, 4, 5, 6, 7, 8].map((i) => 'hand #' + i + '\n' + room + (i === 5 ? 'nothing\n' : '') + '\n').join(''), at = big.split('\n').indexOf('nothing') + 1, sent = () => posted(d, 'import').map((x) => x.text)
   await d.page.setInputFiles('#add-file', [{ name: 'big.txt', mimeType: 'text/plain', buffer: Buffer.from(big) }]); await d.says('.library-add .note', '8 hands were added and 1 part of the text could not be used.')
   assert.deepEqual(sent().map((x) => x.match(/hand #\d/g)), [['hand #1', 'hand #2', 'hand #3'], ['hand #4', 'hand #5', 'hand #6'], ['hand #7', 'hand #8']]); assert.equal(sent().join(''), big); assert.deepEqual((await d.page.locator('.left-out li').allInnerTexts()).map(plain), ['big.txt, line ' + at.toLocaleString('en-US') + ' This is not the beginning of a hand.'])
   // while it is read, the page says how far it is

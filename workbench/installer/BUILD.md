@@ -15,17 +15,18 @@ Nothing is downloaded during the build, and Windows is not needed.
 
 ## 2. The input files
 
-Six files are not made by this build. Put them into a folder `inputs/windows`. The build compares each one with its SHA-256
+Seven files are not made by this build. Put them into a folder `inputs/windows`. The build compares each one with its SHA-256
 in `tools/inputs.json` and stops when one is different.
 
 | File | Where it comes from |
 |---|---|
 | `node.exe`, `LICENSE` | <https://nodejs.org/dist/v22.23.5/node-v22.23.5-win-x64.zip>, unchanged. SHA-256 of the ZIP: `4a191082e9706866830379d577d2cc8a50c776fcd9436a8d061b063ed0d9a0e3` |
 | `PROVENANCE.json` | `app/runtime/PROVENANCE.json` of any released portable ZIP. It only records where `node.exe` was taken from |
-| `mwcli.exe`, `live540.dat` | the live solver 5.40 and the strategy it has learned: take them from the released portable ZIP (`app/solver`), or make them as below |
+| `mwcli.exe` | the live solver 5.41, which can also decide like 5.40 and 5.39: from the released portable ZIP (`app/solver`), or compiled as below |
+| `live541.dat`, `live540.dat` | the strategies that 5.41 and 5.40 have learned: from the released portable ZIP (`app/solver`). In the Git repository they lie packed in the folder `strategy` (chapter 6) |
 | `EightMax.exe` | the complete solver 5.39 for the page "Solver study", unchanged since milestone 6.12: from the portable ZIP, or compiled as below |
 
-### Making the live solver 5.40
+### Making the live solver 5.41
 
 It is the source of solver 5.39 with the files of the folder `solver` added. One command puts both together and compiles them:
 
@@ -33,9 +34,10 @@ It is the source of solver 5.39 with the files of the folder `solver` added. One
 bash solver/build.sh <EightMax-solver-5.39-source.zip> <new folder> windows source
 ```
 
-`windows/mwcli.exe` is the program, `EightMax-solver-5.40-source.zip` the complete source as it is released. The strategy file
-`live540.dat` is not compiled: the program `train540` of the same source learned it by playing against itself. `solver/README.md`
-says how. Learning again gives a slightly different file, because several threads learn at the same time.
+`windows/mwcli.exe` is the program, `EightMax-solver-5.41-source.zip` the complete source as it is released. The strategy files
+are not compiled: the programs `train541` and `train540` of the same source learned them by playing against themselves.
+`solver/README.md` and `solver/README-5.40.md` say how. Learning again takes hours and gives a slightly different file, because
+several threads learn at the same time.
 
 ### Compiling the complete solver 5.39
 
