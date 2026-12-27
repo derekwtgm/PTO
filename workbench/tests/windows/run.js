@@ -2,8 +2,8 @@
 'use strict'
 // One part of the tests on Windows itself. However it ends, <out>/result.json says so (report.js brings it to the people who read it):
 //   node tests/windows/run.js machine --out <folder> [--width 1920] [--height 1080] [--scale 100] [--guard on]
-//   node tests/windows/run.js system|package|launcher|defender --release <folder> --tools <folder> --out <folder> --minutes <n> [--tables <n>]
-// release: the files that tools/build.sh made; tools: the test programs that tests/windows/tools.sh made on Linux. For trials: --only <group,group>.
+//   node tests/windows/run.js system|package|launcher|defender|update --release <folder> --tools <folder> --out <folder> --minutes <n> [--tables <n>] [--before <folder>]
+// release: the files that tools/build.sh made; before: those of an earlier release, for the update; tools: the test programs that tests/windows/tools.sh made on Linux. For trials: --only <group,group>.
 const fs = require('node:fs'), os = require('node:os'), path = require('node:path'), { spawn, spawnSync } = require('node:child_process')
 const native = require('./native.js'), { complete } = require('../../tools/pack.js')
 
@@ -64,6 +64,11 @@ const parts = {
   /** From the installation to the uninstallation, with ten tables: tests/system/windows.js. */
   async system() {
     const r = await run('system', process.execPath, [path.join(ROOT, 'tests/system/windows.js'), RELEASE, fresh(BIG, 'system'), '--tables', TABLES, '--seconds', '60', '--pc-test', '--shots', path.join(OUT, 'pictures'), '--out', path.join(OUT, 'system.json')]), x = json(path.join(OUT, 'system.json'))
+    return x ? { passed: x.passed, failed: x.failed, skipped: x.notRun, late: r.late, reasons: [...x.results.filter((t) => !t.ok).map((t) => t.name + ': ' + short(t.error)), ...(x.notRun ? [x.notRun + ' parts were not reached'] : [])] } : lost(r)
+  },
+  /** The update that people do: the earlier release first, then this one over it, with everything that was saved: tests/system/update.js. */
+  async update() {
+    const r = await run('update', process.execPath, [path.join(ROOT, 'tests/system/update.js'), path.resolve(o.before), RELEASE, fresh(BIG, 'update'), '--helper', path.join(TOOLS, 'package', 'helper.exe'), '--shots', path.join(OUT, 'pictures'), '--out', path.join(OUT, 'update.json')]), x = json(path.join(OUT, 'update.json'))
     return x ? { passed: x.passed, failed: x.failed, skipped: x.notRun, late: r.late, reasons: [...x.results.filter((t) => !t.ok).map((t) => t.name + ': ' + short(t.error)), ...(x.notRun ? [x.notRun + ' parts were not reached'] : [])] } : lost(r)
   },
   /** Setup and uninstaller in every situation: the groups setup, upgrade and windows of tests/package. */

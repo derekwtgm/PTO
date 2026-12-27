@@ -23,6 +23,7 @@ to the third set, except the folders `first-files` and `second-files` and the th
 | `native/package` | Setup, update from an older version, repair, uninstall, portable ZIP | Windows itself |
 | `native/launcher` | The start program `EightMax Workbench.exe`: start, emergency stop, repairs, long and unusual folder names | Windows itself |
 | `native/system` | The whole app from Setup to uninstall at 125 % scaling, with a real browser | Windows itself |
+| `native/update` | The update that people do: the first Setup is installed and used, then this one is run over it while its app is open. Is every file the new one, and is everything that was saved still there? The same with the portable ZIP. Pictures were taken, but are not kept here | Windows itself |
 | `native/defender` | Microsoft Defender looks through Setup, ZIP and the unpacked program | Windows itself |
 | `native/long-1`, `native/long-2` ... | The long run with ten tables. When one computer was not enough, the next one went on; the last folder has the whole run | Windows itself |
 | `first-files/long-1`, `second-files/long-1` ... | The long run with the first and the second set of files. The app is the same in all sets, only the solver was corrected | Windows itself |
@@ -45,6 +46,7 @@ to the third set, except the folders `first-files` and `second-files` and the th
 | `windows-endurance.*` | The same with the Windows programs | Wine |
 | `launcher.txt` | The start program. The tests marked `real` use the real service and solver, most others a stand-in for the service or the browser | Wine |
 | `package.txt` | Build tools, content of all packages, a second build with the same bytes, Setup, update, uninstall | Linux and Wine |
+| `update.txt`, `update.json` | The same update as in `native/update` | Wine |
 | `windows.txt`, `windows.json` | The finished package from Setup to uninstall, ten tables, "Test this PC" | Wine |
 | `regression/` | The complete tests of milestone 6.6, those of 6.10 and of the solver 5.39 | Linux and Wine |
 | `development-record.md` | What was built, measured, found and corrected in this milestone, in the order of the work | |

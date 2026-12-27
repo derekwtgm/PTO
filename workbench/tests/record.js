@@ -11,6 +11,7 @@
 //        validation           the mathematical checks of solver 5.41 (tests/solver/validation.js); takes hours, a second call goes on with it
 //        matches=<seconds>    the solvers 5.41, 5.40 and 5.39 against each other and against the same reference players, 72 matches, so many seconds for
 //                             each (nothing to pass); a second call goes on with it. Also needs --old-source <folder source/native of EightMax-solver-5.39-source.zip>
+//        update               the earlier Setup is installed and used, then this one over it, in Wine. Also needs --before <release folder of the earlier build>
 //        style=<seconds>      how the three versions play in the app, four settings, so many seconds for each (nothing to pass)
 //        matches-540=<seconds>, tuning-540=<seconds>     the measurements of release 6.13 for solver 5.40, as they were (also need --old-source)
 // Many tests measure time: nothing else should run meanwhile. results.json gets one entry for each part, replaced when a
@@ -72,6 +73,7 @@ const PARTS = {
     for (const m of text.matchAll(/: (\d+) passed, (\d+) failed, (\d+) skipped/g)) { sum.passed += +m[1]; sum.failed += +m[2]; sum.skipped += +m[3] }
     keep('package.txt', all); return { about: 'Build tools, release files, second build with the same bytes, Setup, update, uninstall', where: LINUX + '; Setup in ' + WINE, code, passed: sum.passed, total: sum.passed + sum.failed + sum.skipped, skipped: sum.skipped }
   },
+  update,
   windows: (name) => windows(name, ['--pc-test'], 'The whole package from Setup to uninstall, ten tables, "Test this PC"'),
   'windows-long': (name, minutes) => windows(name, ['--seconds', String(minutes * 60)], 'The whole package, ten tables for ' + minutes + ' minutes'),
   async faults() {
@@ -118,6 +120,12 @@ async function endurance(name, minutes, program, where, more = []) {
   const r = fs.existsSync(path.join(dir, 'result.json')) ? json(path.join(dir, 'result.json')) : null; if (!r || !(r.complete || r.gaveUp)) throw new Error('The long run is not finished' + (r ? ', ' + r.playedMinutes + ' of ' + r.plannedMinutes + ' minutes are played' : ': ' + text.trim().split('\n').at(-1)) + '. The same call goes on with it.')
   keep(name + '.json', fs.readFileSync(path.join(dir, 'result.json'), 'utf8')); keep(name + '.txt', fs.readFileSync(path.join(dir, 'result.txt'), 'utf8')); keep(name + '.journal.jsonl', fs.readFileSync(path.join(dir, 'journal.jsonl'), 'utf8'))
   return { about: 'Long run, ' + r.tables + (r.tables === 1 ? ' table: ' : ' tables: ') + r.verdict, where, code, minutes: r.playedMinutes, tables: r.tables, hands: r.hands, decisions: r.decisions, over: r.over?.unasked, never: r.never?.unasked, late: r.late.unasked, verdict: r.verdict, limits: Object.fromEntries(r.limits.map((l) => [l.id, l.verdict])), decisionTimeMs: r.decisionTimes, memory: r.memory.service, window: r.window, interruptions: r.interruptions.length }
+}
+/** The update of files that people already have: is everything new afterwards, and everything that was saved still there? */
+async function update(name) {
+  if (!options.before) throw new Error('The part "update" also needs --before <release folder of the earlier build>')
+  const dir = folder(name), file = path.join(dir, 'result.json'), { code, text } = await run(process.execPath, ['tests/system/update.js', options.before, path.join(build, 'release'), path.join(dir, 'pc'), '--out', file]); keep(name + '.txt', text); keep(name + '.json', fs.readFileSync(file, 'utf8')); const r = json(file)
+  return { about: 'The update from build ' + r.from.build + ' to this one, with everything that was saved', where: WINE, code, passed: r.passed, total: r.passed + r.failed + r.notRun, skipped: 0, from: r.from.build }
 }
 async function windows(name, more, about) {
   const dir = folder(name), file = path.join(dir, 'result.json'), { code, text } = await run(process.execPath, ['tests/system/windows.js', path.join(build, 'release'), path.join(dir, 'pc'), '--tables', '10', '--out', file, ...more]); keep(name + '.txt', text); keep(name + '.json', fs.readFileSync(file, 'utf8'))

@@ -40,7 +40,7 @@ const LINUX = 'Linux', WINE = 'Wine', WINDOWS = 'Windows'
 
 const old = attempt('regression', () => json(at('regression/results.json'))), totals = old.modules && old.modules.tests.totals, counts = ({ seconds, ...x }) => JSON.stringify(x)
 if (old.problems && old.problems.length) wrong('The regression run found: ' + old.problems.join('; ')); if (totals && counts(totals.old) !== counts(totals.new)) wrong('The old tests ended differently: ' + JSON.stringify(totals))
-const said = (r, what) => r ? what(r) : '–', p = Object.fromEntries(['solver', 'validation', 'core', 'faults', 'service', 'library', 'dashboard', 'browser', 'long-run', 'platform', 'launcher', 'package', 'windows'].map((k) => [k, part(k)])), n = Object.fromEntries(['system', 'package', 'launcher', 'defender'].map((k) => [k, native(k)]))
+const said = (r, what) => r ? what(r) : '–', p = Object.fromEntries(['solver', 'validation', 'core', 'faults', 'service', 'library', 'dashboard', 'browser', 'long-run', 'platform', 'launcher', 'package', 'windows', 'update'].map((k) => [k, part(k)])), n = Object.fromEntries(['system', 'package', 'launcher', 'defender', 'update'].map((k) => [k, native(k)]))
 const tests = [
   'The solver', ['Rules, games with a known solution, clear situations, the older versions unchanged', state(p.solver), LINUX], ['Mathematical checks (report of its own)', state(p.validation), LINUX],
   'The app', ['Decisions, tables, own seat, session, history, solver connection', state(p.core), LINUX + '. Most of these tests use a stand-in for the solver, some the real one.'], ['Faults built into the core on purpose', said(p.faults, (r) => r.ok ? num(r.passed) + ' of ' + num(r.total) + ' noticed' : failed), LINUX],
@@ -48,6 +48,7 @@ const tests = [
   ['Dashboard with mouse and keyboard', state(p.browser), LINUX + ', real browser, service and solver'], ['The tools of the four-hour test: do they notice wrong records and an app that is ill?', state(p['long-run']), LINUX],
   ['Bot interface with a stand-in for the platform', state(p.platform), { html: LINUX + '. <b>Not the real service.</b>' }], ['Tests of version 6.6 (regression)', totals ? num(totals.new.tests) + ' tests: ' + num(totals.new.passed) + ' passed, ' + num(totals.new.failed) + ' failed, ' + num(totals.new.skipped) + ' skipped' : '–', LINUX + '. The old tests in the old program, with the eight rule files of the new app. Every one ended as with the old files.'],
   'The Windows program', ['Start program (launcher)', state(p.launcher), WINE], ['Start program (launcher)', state(n.launcher), WINDOWS], ['Setup, update, uninstall, portable ZIP', state(p.package), WINE + ' and Linux'], ['Setup, update, uninstall', state(n.package), WINDOWS],
+  ['The first Setup of 26 December, used and then replaced by this one: every file new, everything saved still there', state(p.update), WINE], ['The same', state(n.update), WINDOWS],
   ['Whole package from Setup to uninstall', state(p.windows), WINE], ['Whole package from Setup to uninstall, at 125 % scaling', state(n.system), WINDOWS], ['Microsoft Defender looks through Setup, ZIP and program', state(n.defender), WINDOWS],
 ]
 

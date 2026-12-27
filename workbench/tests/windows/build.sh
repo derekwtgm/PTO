@@ -5,6 +5,7 @@
 #         <folder>/out      the release, made by tools/build.sh. Without docs/User Manual.pdf in the repository it is a test build
 #         <folder>/tools    the test programs, made by tools.sh
 #         <folder>/results  what was done, for report.js
+#         <folder>/before   only when the request asks for an update test: the earlier release, made by this script of its own commit
 # Finished input files in the folder strategy/ready are taken as they are (the build compares their check sums), the others are made here. So a solver
 # program that this computer cannot build with the same bytes can lie in the repository instead.
 # For trials: EMW_READY=<another folder than strategy/ready>, EMW_STRATEGY=<another folder than strategy>.
@@ -61,6 +62,13 @@ main() (
   (cd "$out/out/release" && sha256sum -c --quiet SHA256SUMS.txt)
   node "$here/plan.js" check "$request" "$out/out/release"
   step "test programs"; bash "$here/tools.sh" "$out/in" "$out/out" "$out/tools"
+  local commit top; commit=$(node "$here/plan.js" before "$request" "$out/work/before.json")
+  if [ -n "$commit" ]; then
+    step "the earlier release, commit $commit"; top=$(git -C "$root" rev-parse --show-toplevel)
+    git -C "$top" cat-file -e "$commit^{commit}" 2>/dev/null || git -C "$top" fetch -q --depth 1 origin "$commit"
+    git -C "$top" worktree add -q --detach "$out/work/before" "$commit"
+    bash "$out/work/before/workbench/tests/windows/build.sh" "$out/before" "$out/work/before.json"      # it compares its own inputs and its own release
+  fi
   step "finished"
 )
 set +e
