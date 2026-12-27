@@ -29,7 +29,7 @@ to the third set, except the folders `first-files` and `second-files` and the th
 | `first-files/long-1`, `second-files/long-1` ... | The long run with the first and the second set of files. The app is the same in all sets, only the solver was corrected | Windows itself |
 | `solver.txt` | Solver 5.41: rules, prize money, small games with known solutions, clear situations, how it notices the habits of others; solver 5.40 and 5.39 unchanged | Linux, real solver |
 | `validation.json`, `validation.txt` | The mathematical checks. The validation report explains each of them | Linux |
-| `values-more-hands.json` | Three situations of the part "values" once more, with more hands. Made by hand, not a part of the validation | Linux |
+| `values-more-hands.json` | Three situations of the part "values" once more, with more hands. Made by hand, not a part of the validation, with the solver build `05141d10378f9bac`. The last corrections change nothing in this part: all 93 values of the final build are the same as with that one | Linux |
 | `small-raises-before.json` | What small raises with short stacks brought an opponent before the first correction of the solver | Linux |
 | `answers-before.json`, `giving-up-before.json` | How often 5.41 gave up, and what other raises brought an opponent, before the second correction | Linux |
 | `matches.json`, `matches.txt` | Solver 5.41 against 5.40, 5.39 and simple ways to play, with and without prize money, with and without adjusting to the others. A measurement, nothing to pass. The comparison report explains it | Linux |
