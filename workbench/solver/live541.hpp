@@ -54,7 +54,7 @@ struct Tuning {
   double others = 1, seldom = .02, much = 2.7, bluff = .2, lead = .1;                  // raises that the strategy hardly ever makes (Live::Odd, Live::rare): with less than this part of its hands; after the flop only those above so many times the pot, over a bet all of them when our hand raises less often than bluff, and all bets when our hand bets less often than lead. seldom = 0: everything as it was learned, also the answers to raises that are never made (to check the calculation)
   double ruled = 1, trash = .3, light = 2, fair = .5;                                  // how often all may give up together against a raise before the flop, see Live::price: ruled: this part of it (0: without this rule); trash: a raise with any two cards that is called still wins the pot so often; light: more often, the more the raiser's hands win on average; fair: with prize money they may give up more often by this part of their risk
   double gains = 1, longer = 3;                                                        // gains: with prize money a chip is worth at most what each chip of this pot is worth to us when we win it (0: only what one more chip is worth); longer: so many times the work before the flop when it is known how somebody plays
-  long first = 1024, most = 16384; double work = 60000; bool solve = true, play = true, exact = true; int sizes = 1;      // sizes: 0 only the learned ones; 2 everything, also what is rare: when it is known how everybody plays, and for measuring
+  long first = 1024, most = 16384; double work = 60000; bool solve = true, play = true, exact = true, guard = true; double more = 1.2, dear = .35; int sizes = 1;      // guard, more, dear: the rule for all-ins before the flop, see Live::guard; sizes: 0 only the learned ones; 2 everything, also what is rare: when it is known how everybody plays, and for measuring
 };
 
 constexpr int DECISIONS = 12;
@@ -335,8 +335,11 @@ struct Live {
   void raised(int to, const Acts& x) { last = odd(table, to, x.to, x.use); if (!last.as || table.street) return; Table t = table; t.act(ALLIN, last.to); everybody(last, t); }
   /** An action of a player: hands that act so more often become more likely. */
   void learn(int p, int action, int to) {
-    Acts x; study(p, action, to, model[p], x); note(p, x); if (action == 2) raised(to, x);
+    Acts x; study(p, action, to, model[p], x); note(p, x); if (action == 2 || table.legal().callAmount) joined |= 1u << p; if (action != 2) return;
+    asker = { kindOf(table), to >= highest(table, table.legal()) ? 3 : 2, bits(joined & table.live() & ~(1u << p) & ~(1u << q.seat)), bits(table.live()) == 2, !table.raises && !table.callers }; raised(to, x);
   }
+  /** The last raise: what kind of decision it was and whether it was all-in (as in Model); others: how many players, besides the raiser and us, had called or raised before it; alone: only the raiser and one other player were still in the hand; first: nobody had called or raised before it. */
+  struct Asker { int kind = 0, act = 0, others = 0; bool alone = false, first = false; } asker; unsigned joined = 0;      // joined: who has called or raised
   void note(int p, const Acts& x) {
     const uint8_t* g = table.street ? &group[size_t(table.street - 1) * COMBOS] : T.pre; auto& r = range[p]; double sum = 0, mass = 0;
     for (int h = 0; h < COMBOS; h++) if (r[size_t(h)] > 0 && x.like[g[h]] >= 0) { sum += r[size_t(h)] * x.like[g[h]]; mass += r[size_t(h)]; }
@@ -680,7 +683,46 @@ struct Live {
     if (all <= 0) { x[best] = all = 1; } trim(u, x, all);
   }
   std::vector<Choice>* keep = nullptr;      // measuring only: the choices with their values as they were before the shares were made
-  void mix(Answer& out) { if (keep) *keep = out.choices; std::vector<double> x; weigh(tuning, place(out), out.choices, x); out.chosen = draw(out.choices, x, q.roll); }
+  void mix(Answer& out) { if (keep) *keep = out.choices; std::vector<double> x; weigh(tuning, place(out), out.choices, x); guard(out.choices, x); out.chosen = draw(out.choices, x, q.roll); }
+  /** Before the flop, when a raise asks for all our chips, or for all that the raiser has, and nobody has called it yet. The values count the hands with which the strategy makes such a raise. After a call or a raise those are good ones, or, where it hardly ever makes it, whatever chance
+   *  has left there while it learned. But somebody nobody knows yet may do it with any two cards, and against that the strategy by heart keeps just enough calls (price). When the calculation gives those up because each of them alone looks bad, everybody together gives up too much, and
+   *  any two cards win. So at least as many hands go on as by heart, the best ones first (between). And in a hand of two, when somebody had called or raised before and the call is dear (Tuning::dear, a part of the pot counted with the call), at most a fifth more: there the calculation called
+   *  too much, and good hands won by that. A cheap call is another matter: it wins with nearly everything.
+   *  The calculation alone decides where it can be believed, or where by heart is no better. When nobody had called or raised before the all-in: then the hands are of every kind (only where the strategy hardly ever makes it, at least as many hands go on as by heart). While others are still in
+   *  the hand, when the call does not take our last chips (they could still raise us out), when one of them is all-in already, and with prize money, also when two or more others were in the pot. And against a raiser who is known to raise less often than usual. There is no upper limit with
+   *  prize money, nor against one who is known to raise as often as usual or more often. All this was found and measured by counting what all-ins of every kind bring to somebody who knows the answers (tests/solver/second-count.js), and by what the answers win against players of many kinds
+   *  (allin541.cpp). */
+  bool guarded() const {
+    const int he = table.aggressor; if (!tuning.guard || table.street || table.callers || !met || custom || he < 0) return false;
+    const int cost = table.legal().callAmount, own = table.stack[q.seat]; if ((table.stack[he] && cost < own) || (asker.first && strange() < .5) || (money.on && risky && asker.others > 1)) return false;
+    const unsigned others = table.live() & ~(1u << he) & ~(1u << q.seat); if (others && (cost < own || (money.on && risky))) return false; for (int i = 0; i < SEATS; i++) if ((others >> i & 1) && !table.stack[i]) return false; return true;
+  }
+  /** How often our hand goes on when of the hands that the strategy has here as many go on as by heart (least), or so many times as many (most, Tuning::more), the best ones first: those that win most often, half against the hands of the raiser and half against any two cards.
+   *  What wins even against the best hands alone always goes on, when nobody else is left. What loses even against any two cards does not go on because of this rule: then least is below 0, and the calculation alone decides. */
+  struct Between { double least = -1, most = 1; };
+  Between between() {
+    const int me = q.seat, he = table.aggressor, mine_ = T.combo[q.card[0]][q.card[1]], g = T.pre[mine_]; std::vector<std::array<float, 2>> odds(COMBOS); const auto look = [&](int h) { return policy.chances(T.first[h], T.second[h], reinterpret_cast<float(*)[2]>(odds.data())); };
+    Table t = table, f = table; t.act(CALL, 0); while (!t.over && !t.street) t.act(FOLD, 0); f.act(FOLD, 0); while (!f.over && !f.street) f.act(FOLD, 0);      // as if nobody else goes on
+    if (t.over == 2 && bits(t.live()) == 2 && f.over == 1) {
+      if (!look(mine_)) return {}; uint32_t s[SEATS] = {}; double v[3]; s[he] = 2; for (int k = 0; k < 3; k++) { s[me] = uint32_t(k + 1); v[k] = result(t, s); } const double gone = result(f, s);
+      const auto worth = [&](auto in) { double sum = 0; int n = 0; for (int k = 0; k < COMBOS; k++) if (!(two(k) & mine) && in(T.pre[k])) { const double a = odds[size_t(k)][0], e = odds[size_t(k)][1]; sum += a * v[2] + e * v[1] + (1 - a - e) * v[0]; n++; } return sum / n; };
+      if (worth([](int) { return true; }) <= gone) return {}; if (bits(table.live()) == 2 && worth([](int k) { const int a = std::max(k / 13, k % 13), b = std::min(k / 13, k % 13); return b >= 9 && (a == b || b == 11); }) >= gone) return { 1, 1 };      // aces to jacks, ace-king
+    }
+    double hands[CLASSES] = {}, on[CLASSES] = {}, seen[CLASSES] = {}, wins[CLASSES]; int one[CLASSES]; for (int h = COMBOS - 1; h >= 0; h--) { hands[T.pre[h]] += range[me][size_t(h)]; one[T.pre[h]] = h; }
+    spot().each([&](int at, float w) { for (int k = 0; k < CLASSES; k++) if (float x[ACTIONS]; hands[k] > 0 && ask(at, k, x)) { on[k] += w * (1 - x[FOLD]); seen[k] += w; } });
+    const float* any = chance(); double go = 0, better_ = 0; for (int k = 0; k < CLASSES; k++) if (hands[k] > 0 || k == g) {
+      if (!look(one[k])) return {}; double sum = 0, all = 0; for (int j = 0; j < COMBOS; j++) if (const double w = two(j) & two(one[k]) ? 0 : range[he][size_t(j)]; w > 0) { sum += w * (odds[size_t(j)][0] + odds[size_t(j)][1] / 2); all += w; } wins[k] = (all > 0 ? sum / all : 0) + any[k];
+    }
+    for (int k = 0; k < CLASSES; k++) if (hands[k] > 0) { if (seen[k] > 0) go += hands[k] * on[k] / seen[k]; if (wins[k] > wins[g]) better_ += hands[k]; }
+    const auto ours = [&](double all) { return hands[g] > 0 ? std::clamp((all - better_) / hands[g], 0., 1.) : all > better_ ? 1. : 0.; }; return { ours(go), ours(tuning.more * go) };
+  }
+  void guard(const std::vector<Choice>& c, std::vector<double>& x) {
+    if (!guarded()) return; const Model& m = model[table.aggressor]; const bool known = m.on && m.use[asker.kind]; if (known && m.factor[asker.kind][asker.act] < 1) return;
+    size_t fold = c.size(), call = fold; for (size_t k = 0; k < c.size(); k++) if (!c[k].also) { if (c[k].act == FOLD) fold = k; if (c[k].act == CALL) call = k; } if (fold == c.size() || call == c.size()) return;
+    const Between on = between(); if (on.least < 0) return; const double goes = 1 - x[fold], cost = table.legal().callAmount;
+    if (goes < on.least) { x[call] += on.least - goes; x[fold] = 1 - on.least; }
+    else if (goes > on.most && asker.alone && !asker.first && !known && !(money.on && risky) && cost >= tuning.dear * (table.pot(q.seat) + cost)) { for (double& y : x) y *= on.most / goes; x[fold] = 1 - on.most; }
+  }
   static void trim(const Tuning& u, std::vector<double>& x, double all) { double left = 0; for (double& y : x) { y /= all; if (y < u.least) y = 0; left += y; } if (left > 0) for (double& y : x) y /= left; }
   /** The shares in thousandths, and the choice that the number of the app (0 to 999) picks among them. */
   static int draw(std::vector<Choice>& c, const std::vector<double>& x, int roll) {

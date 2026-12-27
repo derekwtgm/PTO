@@ -178,6 +178,7 @@ const FAULTS = [
  // the two witnesses: what the learned strategy does itself is a small mistake at most
  ['decision.js', "itself(d, own, given) >= SELF ? Math.min(", "false ? Math.min(", 'decision your-seat'],
  ['decision.js', "!d.learned || given || d.adapted?.length ? 0 : own.type", "!d.learned || given ? 0 : own.type", 'decision'],
+ ['decision.js', "own.type !== 'check' && Number.isFinite(own.learned) && own.share >= MOSTLY ?", "false ?", 'decision'],
  ['decision.js', "x.type === 'raise' && !x.rare ? x.learned || 0 : 0", "x.type === 'raise' ? x.learned || 0 : 0", 'decision'],
  ['session.js', "counts = held(r, yours, loss, { bb: d.bb, pot: d.pot, rate })", "counts = held(r, yours, loss, { bb: d.bb, pot: d.pot })", 'your-seat'],
  ['table.js', "if (this.habits && saved.habits !== undefined) this.#remember(saved.habits)", "", 'saved-games'],

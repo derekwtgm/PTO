@@ -200,8 +200,11 @@ const OFTEN = 250, SMALL = Object.freeze([0.5, 0.04])
  * Two witnesses are heard before a play is called a mistake: the calculation, and the strategy that 5.41 has learned. itself(): how often that strategy does the same, per mille. A raise counts as the same whatever its size, as long
  * as the strategy really makes such raises here: how much more one size wins than another hangs on how often the others pay it, and that is only assumed. The strategy is no witness (0) where it has never learned the situation,
  * or where the calculation knows more about the others than it does: when it has adjusted to one of them, or when their hands or ways of playing were given.
+ * A fold or a call that 5.41 now takes at least every second time (MOSTLY) counts as well. Against an all-in before the flop from somebody it does not know, mostly at least as many hands go on as it has learned, the best ones first (Live::guard in
+ * solver/live541.hpp). These are not always the hands that go on by heart, and the estimate can speak against them. Nobody has made a mistake who does what the solver does itself.
  */
-const itself = (d, own, given = false) => !d.learned || given || d.adapted?.length ? 0 : own.type !== 'raise' ? own.learned || 0 : own.rare ? 0 : d.choices.reduce((n, x) => n + (x.type === 'raise' && !x.rare ? x.learned || 0 : 0), 0)
+const MOSTLY = 500, itself = (d, own, given = false) => !d.learned || given || d.adapted?.length ? 0 : own.type === 'raise' ? own.rare ? 0 : d.choices.reduce((n, x) => n + (x.type === 'raise' && !x.rare ? x.learned || 0 : 0), 0)
+  : own.type !== 'check' && Number.isFinite(own.learned) && own.share >= MOSTLY ? Math.max(own.learned, own.share) : own.learned || 0
 /** What of a loss counts: a play that the learned strategy makes itself in one of ten cases or more costs no more than a small mistake, whatever the calculation says. lost: in the unit of the answer; rate: what a chip is worth in that unit. */
 const SELF = 100, held = (d, own, lost, { bb, pot, rate = 1, given = false }) => itself(d, own, given) >= SELF ? Math.min(lost, Math.max(SMALL[0] * bb, SMALL[1] * pot) * rate) : lost
 /** Three digits after the point say more than a value is good for, and the history stays small. Never -0: a file does not know it. The study library rounds the same way, else the two could disagree at a limit. */

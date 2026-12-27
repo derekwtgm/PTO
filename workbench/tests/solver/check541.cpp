@@ -20,6 +20,7 @@
 //   check541 aces <live541.dat> <hands>     raise wars before the flop between players who act at random: how often does the learned strategy fold aces, which is a mistake against such players when only chips count
 //   check541 sizes <live541.dat> <bb> ...    raises of every size before the flop: all 169 hands in the big blind, as at the table. The larger the raise, the more is folded; no all-in for more than three pots that was never learned; some hands always raise again
 //   check541 answers <live541.dat> [bb ...]  every kind of raise before the flop, at tables of two to eight: do all who still have to answer it give up together more often than the price of the raise allows, and is a smaller raise given up more often than the all-in?
+//   check541 allins <live541.dat>           an all-in before the flop, answered with all 169 hands: by somebody who does not know the raiser, and by somebody who knows that he raises less often or more often than usual (Live::guard)
 //   check541 bettors <live541.dat>          somebody whose raises are smaller or larger than usual: his all-in stays an all-in, the rest changes its size and nothing else
 #include <cstdio>
 #include <ctime>
@@ -543,6 +544,46 @@ static int answers(const char* file, std::vector<double> depths) {
   std::printf("]}\n"); return 0;
 }
 
+/** All-ins before the flop of every kind, each answered with all 169 hands, against the rule in Live::guard. Every number but moved must be 0:
+ *  held = the rule changed an answer where it must not: it does not hold there (rule: false), the raiser is known to raise less often than usual, or it gives up a call that is cheap or counts for prizes;
+ *  best = aces or kings given up for chips;
+ *  limits = of the hands from the best one down, fewer go on than by heart; or, for chips, in a hand of two over a call or a raise that asks for 35 % of the pot or more, a hand goes on that comes after a fifth more than by heart.
+ *  How much is given up of all hands is told for each kind: at the table without the rule, with it, by heart, and when the raiser is known to raise seldom or often. */
+static int allins(const char* file) {
+  Policy policy; if (!policy.open(file)) { std::fprintf(stderr, "no strategy\n"); return 2; }
+  const std::vector<double> usual = { 5000, 3000, 2000 }; struct Case { int n; double bb; std::vector<double> prizes; const char* acts; int by; std::vector<double> each = {}; double all = 0, gives[5] = {}; bool alone = false, first = false, rule = false, dear = false; double strange = 0; std::vector<double> part, folds, own, wins; };      // acts: a = all-in; by: who goes all-in last; each: the chips of everybody, when they are not equal
+  std::vector<Case> cases = { { 2, 20, {}, "c a", 1 }, { 2, 60, {}, "c a", 1 }, { 2, 200, {}, "c a", 1 }, { 2, 25, {}, "a", 0 }, { 2, 100, {}, "a", 0 }, { 2, 60, {}, "r2.1 r6.7 a", 0 }, { 3, 40, {}, "c f a", 2 }, { 6, 20, {}, "f f f c f a", 2 }, { 6, 60, {}, "f f f c f a", 2 }, { 6, 40, {}, "f f c f f a", 2 },
+    { 8, 30, {}, "f f f f f c f a", 2 }, { 8, 200, {}, "c f f f f f f a", 2 }, { 6, 20, {}, "f f a f f", 5 }, { 6, 40, {}, "f f f r2.1 f r6.7 a", 0 }, { 6, 60, {}, "f f r2.1 f f a", 2 }, { 3, 20, {}, "c c a f", 2 }, { 6, 30, {}, "f f r2.1 c f a f", 2 }, { 4, 20, usual, "c f f a", 2 }, { 6, 30, usual, "f f f c f a", 2 }, { 6, 25, usual, "f f f r2.1 f r6.7 a", 0 }, { 4, 15, usual, "f c c a f", 2 },
+    { 6, 100, {}, "f f f c f a", 2, { 100, 100, 25, 60, 60, 60 } }, { 3, 60, {}, "f r2.1 a", 2, { 60, 60, 9 } }, { 4, 40, usual, "f c f a", 2, { 40, 30, 12, 20 } }, { 6, 40, {}, "f f f r6 f r19.2 a", 0 }, { 2, 20, {}, "r10 a", 1 }, { 4, 5, { 100, 100, 100 }, "f f c r3.1 a", 1 },
+    { 3, 20, {}, "c c a", 2 }, { 6, 30, {}, "f f r2.1 c f a", 2 }, { 6, 30, {}, "f r2.1 c f f a", 2, { 100, 60, 90, 50, 30, 80 } },      // others are still in the hand, but for chips, and the call takes our last ones
+    // from here on the calculation alone decides: others are still in the hand, and it is for prizes, or they could raise us out, or one of them is all-in already; the all-in is the first thing that happens and comes up often; or several others were in for prizes
+    { 4, 15, usual, "f c c a", 2 }, { 6, 40, {}, "f f r2.1 f r9.9 a", 2, { 40, 10, 40, 40, 40, 40 } }, { 6, 100, {}, "f r2.1 r6.7 a", 0, { 15, 100, 100, 100, 100, 100 } }, { 6, 100, {}, "r3 f r10 c a", 1, { 100, 16, 100, 100, 100, 100 } }, { 4, 30, usual, "r2.1 f a", 1, { 30, 8, 2.5, 20 } }, { 4, 20, { 100, 100, 100 }, "c f a", 1, { 20, 20, 1.1, 20 } }, { 6, 100, usual, "f f f r2.1 r14.9 a", 2, { 100, 15, 100, 100, 100, 100 } },
+    { 6, 15, usual, "a f f f f", 3 }, { 4, 4, usual, "a f f", 3 }, { 6, 10, usual, "a c", 3 }, { 6, 12, {}, "f f f a f", 0 }, { 6, 20, {}, "f f c c f a c", 2 }, { 2, 10, {}, "a", 0 }, { 4, 15, usual, "c c c a f f", 2 }, { 6, 25, usual, "f r2.1 c c f a f f", 2 } };
+  std::atomic<int> next{0}; std::atomic<long> wrong{0}, moved{0}, free{0}, best{0}; std::mutex lock; std::string first; for (Case& r : cases) { r.part.assign(CLASSES, 0); r.folds.assign(CLASSES, 0); r.own.assign(CLASSES, 0); r.wins.assign(CLASSES, 0); }
+  parallel([&](int) { for (int k; (k = next++) < int(cases.size()) * CLASSES;) {
+    Case& r = cases[size_t(k / CLASSES)]; const int c = k % CLASSES, x = c / 13, y = c % 13; const char* name = "23456789TJQKA"; char hero[5], all[12]; std::snprintf(hero, sizeof hero, "%c%c%c%c", name[std::max(x, y)], 'c', name[std::min(x, y)], x > y ? 'c' : 'd'); std::snprintf(all, sizeof all, "r%.2f", (r.each.empty() ? r.bb : r.each[size_t(r.by)]) - .1); std::string acts; for (const char* a = r.acts; *a; a++) if (*a == 'a') acts += all; else acts += *a;
+    Question q = asked(r.each.empty() ? std::vector<double>(size_t(r.n), r.bb) : r.each, 0, hero, "", acts.c_str(), 10, false, 0, r.prizes); q.effort = 1;
+    struct Told { Answer a; bool rule = false; double part = 0, wins = 0; }; const auto ask = [&](double times, bool rule) {      // times: he goes all-in so many times as often as usual, and that is known
+      Question z = q; if (times != 1) { z.trust = Trust{ true, 1.5, 12 }; z.known[r.by] = true; Seen& s = z.seen[r.by]; s.hands = 400; for (int i = 0; i < KINDS; i++) { const double often_[ACTS] = { 60, 25, 10, 5 }; for (int a = 0; a < ACTS; a++) { s.did[i][a] = s.usual[i][a] = often_[a]; s.sure[i][a] = Seen::MOST; } s.shift[i][3] = std::log(times); } s.proof[0] = Seen::PROVEN; }
+      Tuning u; u.guard = rule; Live live(policy, u, z); Told o; if (!live.replay()) { wrong++; return o; } for (int h = 0; h < COMBOS; h++) if (T.pre[h] == c) o.part += live.range[q.seat][size_t(h)];
+      if (times == 1 && rule) {      // how often our hand wins against the hands he is taken to have and against any two cards, both together
+        std::vector<std::array<float, 2>> odds(COMBOS); if (!policy.chances(q.card[0], q.card[1], reinterpret_cast<float(*)[2]>(odds.data()))) wrong++; const uint64_t own = 1ull << q.card[0] | 1ull << q.card[1]; for (const bool any : { false, true }) { double s = 0, n = 0; for (int h = 0; h < COMBOS; h++) if (const double w = (1ull << T.first[h] | 1ull << T.second[h]) & own ? 0 : any ? 1 : live.range[r.by][size_t(h)]; w > 0) { s += w * (odds[size_t(h)][0] + odds[size_t(h)][1] / 2); n += w; } o.wins += n > 0 ? s / n : 0; }
+        std::lock_guard<std::mutex> g(lock); const double cost = live.table.legal().callAmount; r.dear = r.prizes.empty() && cost >= .35 * (live.table.pot(q.seat) + cost); r.alone = live.asker.alone; r.first = live.asker.first; r.strange = live.strange(); }
+      o.a = live.decide(); if (live.wrong || o.a.chosen < 0) wrong++; o.rule = live.guarded(); return o; };
+    const auto folds = [](const Answer& a, double* own = nullptr) { double f = 0, sum = 0, had = 0; for (const auto& z : a.choices) { if (!z.also) sum += double(z.learned); if (z.act == FOLD) { f = z.share / 1000.; had = double(z.learned); } } if (own) *own = sum > 0 ? had / sum : 0; return f; };
+    const auto same = [](const Answer& a, const Answer& b) { for (size_t i = 0; i < a.choices.size() && i < b.choices.size(); i++) if (a.choices[i].share != b.choices[i].share) return false; return true; };
+    double own = 0; const Told plain = ask(1, false), now = ask(1, true), seldom = ask(.2, true), seldomFree = ask(.2, false), often = ask(4, true); const bool rule = now.rule; const double f = folds(now.a, &own), was = folds(plain.a); moved += was != f; const bool apart = !same(seldom.a, seldomFree.a) || (!rule && !same(now.a, plain.a)) || (!r.dear && f > was); free += apart;
+    const bool high = r.prizes.empty() && rule && (c == 168 || c == 154) && f > 0; best += high;      // aces, kings
+    std::lock_guard<std::mutex> g(lock); if ((apart || high) && first.empty()) first = std::string(hero) + ", " + std::to_string(r.n) + " players, " + std::to_string(int(r.bb)) + " BB, " + r.acts; const double w = now.part; r.rule |= rule; r.part[size_t(c)] = w; r.folds[size_t(c)] = f; r.own[size_t(c)] = own; r.wins[size_t(c)] = now.wins; r.all += w; const double each[5] = { was, f, own, folds(seldom.a), folds(often.a) }; for (int i = 0; i < 5; i++) r.gives[i] += w * each[i]; } });
+  // Counted again here: of the hands from the best one down, so many surely go on as by heart; and where the upper limit holds, none that comes after a fifth more, except aces and kings.
+  long limits = 0; for (const Case& r : cases) if (r.rule) { double go = 0; for (int a = 0; a < CLASSES; a++) go += r.part[size_t(a)] * (1 - r.own[size_t(a)]); for (int a = 0; a < CLASSES; a++) if (r.part[size_t(a)] > 0) {
+    double above = 0; for (int b = 0; b < CLASSES; b++) if (r.wins[size_t(b)] > r.wins[size_t(a)] + 1e-6) above += r.part[size_t(b)]; const double f = r.folds[size_t(a)]; const bool less = above + r.part[size_t(a)] < .999 * go && f > .0015, more = r.dear && r.alone && !r.first && above > 1.2 * 1.001 * go && f < .9985 && a != 168 && a != 154;
+    if ((less || more) && !limits++ && first.empty()) first = std::string(less ? "given up" : "not given up") + ": hand " + std::to_string(a) + ", " + std::to_string(r.n) + " players, " + std::to_string(int(r.bb)) + " BB, " + r.acts; } }
+  std::printf("{\"wrong\":%ld,\"moved\":%ld,\"held\":%ld,\"best\":%ld,\"limits\":%ld,\"first\":\"%s\",\"rows\":[", wrong.load(), moved.load(), free.load(), best.load(), limits, first.c_str());
+  for (size_t i = 0; i < cases.size(); i++) { const Case& r = cases[i]; const auto at = [&](int k) { return 100 * r.gives[k] / std::max(1e-12, r.all); }; std::printf("%s{\"players\":%d,\"bb\":%.0f,\"unequal\":%s,\"prizes\":%s,\"actions\":\"%s\",\"two\":%s,\"first\":%s,\"dear\":%s,\"rule\":%s,\"strange\":%.2f,\"withoutRule\":%.1f,\"givesUp\":%.1f,\"byHeart\":%.1f,\"raisesSeldom\":%.1f,\"raisesOften\":%.1f}", i ? "," : "", r.n, r.bb, r.each.empty() ? "false" : "true", r.prizes.empty() ? "false" : "true", r.acts, r.alone ? "true" : "false", r.first ? "true" : "false", r.dear ? "true" : "false", r.rule ? "true" : "false", r.strange, at(0), at(1), at(2), at(3), at(4)); }
+  std::printf("]}\n"); return 0;
+}
+
 /** Where the shares of a situation begin in the file, -1 = nowhere. */
 static int32_t place(const Policy& p, int s) { const int32_t k = p.page[s / PAGE], l = k < 0 ? -1 : p.paper[size_t(k) * (PAGE / ROW) + size_t(s % PAGE / ROW)]; return l < 0 ? -1 : p.row[size_t(l) * ROW + size_t(s % ROW)]; }
 static int files(const char* all, const char* small) {
@@ -564,6 +605,7 @@ int main(int n, char** a) {
   if (what == "long" && n == 3) return longest(a[2]);
   if (what == "deep" && n == 6) return deep(a[2], std::atoi(a[3]), std::atof(a[4]), std::atoi(a[5]));
   if (what == "bettors" && n == 3) return bettors(a[2]);
+  if (what == "allins" && n == 3) return allins(a[2]);
   if (what == "sizes" && n >= 4) { std::vector<int> bb; for (int i = 3; i < n; i++) bb.push_back(std::atoi(a[i])); return sizes(a[2], bb); }
   if (what == "answers" && n >= 3) { std::vector<double> bb; for (int i = 3; i < n; i++) bb.push_back(std::atof(a[i])); return answers(a[2], bb); }
   if (what == "unlearned" && n == 4) return unlearned(a[2], std::atoi(a[3]));

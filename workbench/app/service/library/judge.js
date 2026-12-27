@@ -2,7 +2,7 @@
 // How good was a decision? (docs/design-6.14.md 3.5) Pure functions: an answer of the solver in the common form of questions.js goes in, a word, a loss and a score come out.
 // The solver only estimates. So no mistake is claimed when the difference is not clearly larger than the chance error of the calculation, and even "sure" speaks
 // of this error alone: what the solver assumes about the other players can be wrong all the same. That is why the strategy it has learned is heard, too: what that
-// does itself is a small mistake at most (held in decision.js).
+// does itself is a small mistake at most, and so is a fold or a call that the solver now takes at least every second time (held in decision.js).
 const { PRIZE_POOL } = require('../config.js'), { inBlinds, noiseOf, isClear, itself, held, OFTEN, SMALL } = require('../decision.js'), { prizeModel, chipValue } = require('../worth.js')
 
 const WORDS = Object.freeze(['best', 'fine', 'small', 'mistake', 'big'])

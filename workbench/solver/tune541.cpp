@@ -3,7 +3,7 @@
 //   tune541 show <file> ...                          what the shipped setting wins in each file, by street
 //   tune541 try "calm=.02 early=10 ..." <file> ...   the same for another setting, beside the shipped one
 //   tune541 search <rounds> <file> ...               looks for better numbers: one after the other, all files count the same (gain divided by what the best choice could win in that file)
-// A file holds one opponent and one table. The unit is big blinds (with prize money percent of the prizes) for 100 hands.
+// A file holds one opponent and one table. The unit is big blinds (with prize money percent of the prizes) for 100 hands. One thing of the table is missing here: the rule for all-ins before the flop (Live::guard).
 #include <cstring>
 #include <map>
 #include "learn541.hpp"

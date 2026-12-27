@@ -47,7 +47,7 @@ struct Match {
   void choose(const Question& q, const Table& t, int kind, Rng& r, Stats& s, int& action, int& to) {
     const Legal l = t.legal(); const auto say = [&](int a, int x) { action = a; to = a == 2 ? x : 0; };
     if (kind <= LEARNED || kind >= EVERY_SIZE) {
-      Tuning u = tuning; if (kind == LEARNED) { u.solve = u.play = u.exact = false; u.sizes = 0; u.floor = 1e-9; } if (kind == EVERY_SIZE) u.sizes = 2; if (kind == OTHER) u = other;
+      Tuning u = tuning; if (kind == LEARNED) { u.solve = u.play = u.exact = u.guard = false; u.sizes = 0; u.floor = 1e-9; } if (kind == EVERY_SIZE) u.sizes = 2; if (kind == OTHER) u = other;
       Question x = q; if (kind != ADAPT) { x.trust.on = false; for (bool& k : x.known) k = false; }
       Live g(policy, u, x); if (!g.replay()) { std::fprintf(stderr, "refused: %s\n", g.wrong); std::exit(1); }
       const Answer a = g.decide(); const Choice& c = a.choices[size_t(a.chosen)]; s.decisions++; s.ms += a.ms; s.slow = std::max(s.slow, a.ms); s.extended += a.method[0] != 'l'; s.unknown += !a.met; bool any = false; for (bool k : a.adapted) any |= k; s.adapted += any;
@@ -128,7 +128,7 @@ int main(int n, char** a) {
   Stakes k; const std::string ante = a[5]; k.ante = ante == "each" ? 10 : ante == "big" ? 100 : 0; k.bigBlindAnte = ante == "big"; int chips[SEATS] = {}; for (int i = 0; i < seats; i++) chips[i] = int(std::atof(a[4]) * 100);
   const std::vector<std::pair<std::string, double Tuning::*>> names{ { "calm", &Tuning::calm }, { "noise", &Tuning::noise }, { "doubt", &Tuning::doubt }, { "least", &Tuning::least }, { "floor", &Tuning::floor }, { "small", &Tuning::small }, { "early", &Tuning::early }, { "prized", &Tuning::prized },
     { "adapted", &Tuning::adapted }, { "unmet", &Tuning::unmet }, { "seldom", &Tuning::seldom }, { "much", &Tuning::much }, { "bluff", &Tuning::bluff }, { "habit", &Tuning::habit }, { "work", &Tuning::work },
-    { "open", &Tuning::open }, { "sure", &Tuning::sure }, { "lead", &Tuning::lead }, { "ruled", &Tuning::ruled }, { "trash", &Tuning::trash }, { "light", &Tuning::light }, { "fair", &Tuning::fair }, { "gains", &Tuning::gains }, { "longer", &Tuning::longer } };
+    { "open", &Tuning::open }, { "sure", &Tuning::sure }, { "lead", &Tuning::lead }, { "ruled", &Tuning::ruled }, { "trash", &Tuning::trash }, { "light", &Tuning::light }, { "fair", &Tuning::fair }, { "gains", &Tuning::gains }, { "longer", &Tuning::longer }, { "more", &Tuning::more }, { "dear", &Tuning::dear } };
   for (const auto& x : names) { std::string big = x.first; for (char& c : big) c = char(std::toupper(c)); if (const char* e = std::getenv(big.c_str())) m.tuning.*x.second = std::atof(e); } m.other = m.tuning;
   if (const char* e = std::getenv("OTHER")) { std::istringstream in(e); std::string w; while (in >> w) { const size_t cut = w.find('='); bool known = false; for (const auto& x : names) if (cut != std::string::npos && x.first == w.substr(0, cut)) { m.other.*x.second = std::atof(w.c_str() + cut + 1); known = true; } if (!known) { std::fprintf(stderr, "unknown: %s\n", w.c_str()); return 2; } } }
   if (const char* e = std::getenv("ADAPT")) std::sscanf(e, "%lf %d", &m.trust.z, &m.trust.least);

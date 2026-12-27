@@ -29,7 +29,7 @@ const SPOTS = [
   [2, 40, null, 'BTN/SB', '', 6], [2, 25, null, 'BTN/SB', '', 5], [2, 30, null, 'BTN/SB', '', 5], [2, 100, null, 'BTN/SB', '', 6], [2, 100, null, 'BTN/SB', '', 10], [2, 40, null, 'BTN/SB', '', 4], [3, 20, null, 'SB', 'f', 6], [6, 100, null, 'BTN', 'f f f', 4], [2, 40, null, 'BTN/SB', '', 20], [2, 20, null, 'BTN/SB', '', 10],
 ]
 
-/** All-ins ("a") at tables of every size: after a call, over a first raise, as the third and the fourth raise, and as the first one; for chips, and some of them with prizes. */
+/** All-ins ("a") at tables of every size: after a call or two, over a first raise with and without a call, as the third and the fourth raise, and as the first one; for chips, and some of them with prizes. */
 const ORDER = { 2: ['BTN/SB', 'BB'], 3: ['BTN', 'SB', 'BB'], 4: ['CO', 'BTN', 'SB', 'BB'], 6: ['UTG', 'HJ', 'CO', 'BTN', 'SB', 'BB'], 8: ['UTG', 'UTG+1', 'MP', 'HJ', 'CO', 'BTN', 'SB', 'BB'] }
 const before = (n, who, word, by) => ORDER[n].slice(0, ORDER[n].indexOf(by)).map((seat) => seat === who ? word : 'f').join(' '), first = (n) => ORDER[n].slice(0, -1), STACKS = [10, 15, 20, 25, 30, 40, 60, 100, 200]
 const ALLINS = [
@@ -41,6 +41,11 @@ const ALLINS = [
   ...[[3, 'BTN'], [4, 'CO'], [4, 'BTN'], [6, 'CO'], [6, 'BTN'], [6, 'SB']].flatMap(([n, who]) => [10, 15, 20, 30, 40].map((bb) => ['with prizes, after a call', n, bb, who, 'BB', before(n, who, 'c', 'BB'), PRIZES])),
   ...[20, 25, 30, 40, 60].flatMap((bb) => [[6, 'CO', 'f f r2.1 f f r6.7'], [6, 'BTN', 'f f f r2.1 f r6.7']].map(([n, by, words]) => ['with prizes, as the third raise', n, bb, 'BB', by, words, PRIZES])),
   ...[3, 4, 6].flatMap((n) => first(n).flatMap((who) => [8, 12, 20].map((bb) => ['with prizes, as the first raise', n, bb, null, who, before(n, null, '', who), PRIZES]))),
+  // two others are in: the first one who does not give up is taken as the only opponent
+  ...[10, 20, 30, 50, 100].flatMap((bb) => [[3, 'c c'], [4, 'f c c'], [6, 'f f f c c'], [6, 'f f c c f']].map(([n, words]) => ['after two calls', n, bb, null, 'BB', words])),
+  ...[20, 40, 100].flatMap((bb) => [[3, 'r2.1 c'], [4, 'f r2.1 c'], [6, 'f f f r2.1 c'], [6, 'f f r2.1 c f']].map(([n, words]) => ['over a raise and a call', n, bb, null, 'BB', words])),
+  ...[15, 25].flatMap((bb) => [[3, 'c c'], [4, 'f c c'], [6, 'f f f c c']].map(([n, words]) => ['with prizes, after two calls', n, bb, null, 'BB', words, PRIZES])), ...[15, 25].flatMap((bb) => [[3, 'r2.1 c'], [4, 'f r2.1 c'], [6, 'f f f r2.1 c']].map(([n, words]) => ['with prizes, over a raise and a call', n, bb, null, 'BB', words, PRIZES])),
+  ...[20, 40, 60].flatMap((bb) => [[3, 'BTN'], [6, 'UTG'], [6, 'CO'], [6, 'BTN'], [8, 'UTG']].map(([n, who]) => ['with prizes, over the first raise', n, bb, who, 'BB', before(n, who, 'r2.1', 'BB'), PRIZES])),
 ].map(([kind, n, bb, answers, by, words, prizes = null]) => Object.assign([n, bb, prizes, by, words, 'a'], { kind, answers }))
 
 /** Of all hands of each kind that do not share a card with one hand of our kind: how many there are, how often ours wins against them, how often both are equal. */
