@@ -35,7 +35,7 @@ function bars({ names, colours = names.map((n, i) => COLOUR[n] || ORDER[i]), gro
       out += text((d > 0 ? Math.max(end, start) : Math.min(end, start)) + d * 5, y + thick - 1.5, num(b.value, decimals), 'text-anchor="' + (d > 0 ? 'start' : 'end') + '"')
     })
   })
-  return frame(width, height, out + text(width - right, height - 1, unit, 'text-anchor="end" fill="' + SOFT + '"'), label)
+  return frame(width, height + 4, out + text(width - right, height - 1, unit, 'text-anchor="end" fill="' + SOFT + '"'), label)
 }
 
 /** Lines over a number. lines: [{ name, points: [[x, y], …] }]; limit: { value, name } a dashed line. */
