@@ -5,6 +5,7 @@
 // Every hand begins with full stacks. Our seat plays as in the app (with the calculation, adjusting as in the setting "normal"). The other one plays as learned, but goes all-in with any two cards whenever our button has only called.
 // After each hand --read541 says what is known about the other one. When the solver uses that for the first time, and after the last hand, our button is asked with all hands with which it only calls: how many does it give up now against the
 // all-in, and what does the all-in bring the other one on average over all hands (against giving up at once, with the exact chances of the cards: a call ends the betting)?
+// The big blind could also check there for nothing. What that is worth with all hands on average, by the solver's own estimate, stands beside it (checks).
 // Nothing here can pass or fail. The same call always plays the same hands.
 const fs = require('node:fs'), os = require('node:os'), { spawn } = require('node:child_process'), { createHash } = require('node:crypto'), { chances } = require('./second-count.js')
 const KINDS = 169, ANTE = 10, BLIND = 100, own = (k) => { const a = Math.floor(k / 13), b = k % 13; return a === b ? [4 * a, 4 * a + 1] : a > b ? [4 * a, 4 * b] : [4 * b, 4 * a + 1] }, count = (k) => { const a = Math.floor(k / 13), b = k % 13; return a === b ? 6 : a > b ? 4 : 12 }, sum = (l) => l.reduce((a, b) => a + b, 0), round = (x, n) => Math.round(x * 10 ** n) / 10 ** n
@@ -38,7 +39,9 @@ async function noticed(exe, data, { stacks = [60, 200], sessions = 10, hands = 5
     }
     const s = { bb, seed, noticed: used || null, looks }; tell(s); return s
   }
-  const list = await Promise.all(stacks.flatMap((bb) => Array.from({ length: sessions }, (_, i) => session(bb, 1000 * bb + first + i)))); return { hands, setting: 'normal', sessions: list }
+  const list = await Promise.all(stacks.flatMap((bb) => Array.from({ length: sessions }, (_, i) => session(bb, 1000 * bb + first + i))))
+  const checks = await Promise.all(stacks.map(async (bb) => { const all = bb * BLIND, values = await Promise.all(Array.from({ length: KINDS }, async (_, k) => { const h = [1, 500, 7, 50, BLIND, ANTE, 0, 0, 0, 0, 0, 1, all, all, 0, 0, 0, 0, 0, 0, ...own(k), 0, 1, 1, 0]; return (await ask('--live541', 'hand ' + h.length + ' ' + h.join(' ') + '\neffort 1 1')).choices.find((c) => c.type === 'check').value })); return { bb, brings: round(sum(values.map((v, k) => v * count(k))) / 1326 / BLIND, 2) } }))
+  return { hands, setting: 'normal', checks, sessions: list }
 }
 module.exports = { noticed }
 

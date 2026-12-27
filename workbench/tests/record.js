@@ -90,8 +90,9 @@ const PARTS = {
     if (fs.existsSync(file)) keep('validation.json', fs.readFileSync(file, 'utf8')); const parts = Object.values(fs.existsSync(file) ? json(file).parts : {}); return { about: 'Mathematical checks of solver 5.41', where: LINUX, code, passed: parts.filter((p) => p.ok).length, total: parts.length, skipped: 0 }
   },
   async matches(name, seconds) {
-    const file = path.join(work, name, 'matches.json'); fs.mkdirSync(path.dirname(file), { recursive: true }); const { code, text } = await run(process.execPath, ['tests/solver/matches541.js', path.join(inputs, 'linux/live541.dat'), path.join(inputs, 'linux/live540.dat'), options['old-source'], String(seconds), file]); keep('matches.txt', text)
-    if (fs.existsSync(file)) keep('matches.json', fs.readFileSync(file, 'utf8')); return { about: 'Solver 5.41, 5.40 and 5.39 against each other and against reference players: a measurement, nothing to pass', where: LINUX, code, matches: fs.existsSync(file) ? json(file).matches.length : 0 }
+    // Played here, or on other computers: then matches.json comes from tests/solver/matches-read.js, and what that said stands in read.txt beside it.
+    const file = path.join(work, name, 'matches.json'), read = path.join(work, name, 'read.txt'), afar = fs.existsSync(read); fs.mkdirSync(path.dirname(file), { recursive: true }); const { code, text } = await run(process.execPath, ['tests/solver/matches541.js', path.join(inputs, 'linux/live541.dat'), path.join(inputs, 'linux/live540.dat'), options['old-source'], String(seconds), file]); keep('matches.txt', (afar ? fs.readFileSync(read, 'utf8') + '\n' : '') + text)
+    if (fs.existsSync(file)) keep('matches.json', fs.readFileSync(file, 'utf8')); return { about: 'Solver 5.41, 5.40 and 5.39 against each other and against reference players: a measurement, nothing to pass', where: afar ? 'Linux, rented computers of GitHub' : LINUX, code, matches: fs.existsSync(file) ? json(file).matches.length : 0 }
   },
   async 'matches-540'(name, seconds) {
     const file = path.join(folder(name), 'matches.json'), { code, text } = await run(process.execPath, ['tests/solver/matches.js', path.join(inputs, 'linux/live540.dat'), options['old-source'], String(seconds), file]); keep(name + '.txt', text)

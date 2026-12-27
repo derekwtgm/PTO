@@ -6,9 +6,10 @@ again, its new result takes the place of the old one: failed runs are not kept h
 `development-record.md` describes every fault that was found on the way. (The copy of it in the source package,
 `docs/records/6.14.md`, ends with the build of the release.)
 
-**Three sets of files.** The first Setup and portable ZIP of this milestone, build `69eb0fed69a380c3`, had faults in the solver
-and were replaced. A second set, build `cd4f60ec70973d3c`, had one of them corrected and was never sent. Everything here belongs
-to the third set, except the folders `first-files` and `second-files` and the three files whose names end with `-before.json`.
+**Four sets of files.** The first Setup and portable ZIP of this milestone, build `69eb0fed69a380c3`, had faults in the solver
+and were replaced. A second set, build `cd4f60ec70973d3c`, had one of them corrected, and a third one, build `0c074a9b724dd7f8`,
+all that were known then. Both were tested, but never sent. Everything here belongs to the fourth set, except the folders
+`first-files`, `second-files` and `third-files` and the three files whose names end with `-before.json`.
 
 **Three kinds of computers.** Every result belongs to one of them, and the reports never mix them:
 
@@ -23,17 +24,19 @@ to the third set, except the folders `first-files` and `second-files` and the th
 | `native/package` | Setup, update from an older version, repair, uninstall, portable ZIP | Windows itself |
 | `native/launcher` | The start program `EightMax Workbench.exe`: start, emergency stop, repairs, long and unusual folder names | Windows itself |
 | `native/system` | The whole app from Setup to uninstall at 125 % scaling, with a real browser | Windows itself |
-| `native/update` | The update that people do: the first Setup is installed and used, then this one is run over it while its app is open. Is every file the new one, and is everything that was saved still there? The same with the portable ZIP. Pictures were taken, but are not kept here | Windows itself |
+| `native/update` | The update that people do: the first Setup is installed and used, then this one is run over it while its app is open. Is every file the new one, and is everything that was saved still there? The same with the portable ZIP. This is the second try with the same files: in the first one the test itself was wrong (`development-record.md`, "Ninth and tenth round on real Windows"). Pictures were taken, but are not kept here | Windows itself |
 | `native/defender` | Microsoft Defender looks through Setup, ZIP and the unpacked program | Windows itself |
 | `native/long-1`, `native/long-2` ... | The long run with ten tables. When one computer was not enough, the next one went on; the last folder has the whole run | Windows itself |
-| `first-files/long-1`, `second-files/long-1` ... | The long run with the first and the second set of files. The app is the same in all sets, only the solver was corrected | Windows itself |
+| `first-files/long-1`, `second-files/long-1`, `third-files/long-1` ... | The long run with the earlier sets of files. The tables are the same in all sets; besides the solver, only the study library, the judgement of plays and some texts were changed | Windows itself |
 | `solver.txt` | Solver 5.41: rules, prize money, small games with known solutions, clear situations, how it notices the habits of others; solver 5.40 and 5.39 unchanged | Linux, real solver |
 | `validation.json`, `validation.txt` | The mathematical checks. The validation report explains each of them | Linux |
 | `values-more-hands.json` | Three situations of the part "values" once more, with more hands. Made by hand, not a part of the validation, with the solver build `05141d10378f9bac`. The last corrections change nothing in this part: all 93 values of the final build are the same as with that one | Linux |
 | `small-raises-before.json` | What small raises with short stacks brought an opponent before the first correction of the solver | Linux |
 | `answers-before.json`, `giving-up-before.json` | How often 5.41 gave up, and what other raises brought an opponent, before the second correction | Linux |
-| `second-count.json` | What 51 raises before the flop bring somebody who knows the answers of 5.41, counted with the exact chances of the cards and not with the solver's own values. Rough after a call. `earlier` has the same for the solver before the second correction. A measurement, nothing to pass | Linux |
-| `matches.json`, `matches.txt` | Solver 5.41 against 5.40, 5.39 and simple ways to play, with and without prize money, with and without adjusting to the others. A measurement, nothing to pass. The comparison report explains it | Linux |
+| `second-count.json` | What 51 raises and 486 all-ins before the flop bring somebody who knows the answers of 5.41, counted with the exact chances of the cards and not with the solver's own values: against its answers at the table, and against those by heart. Rough where others call and can still bet. `earlier` has the same raises for the solver before the second correction, and the same all-ins for the solver of the third set of files. A measurement, nothing to pass. A first version, made in the early morning of 27 December, was wrong; this one replaces it. The computers of GitHub made the solver programs from the same source, but not with the same bytes. So `same` tells how many places were asked again with the programs that were tested, and whether any number was different | Linux computers of GitHub |
+| `allins-played.json` | What the answers to all-ins before the flop win or lose in play, with the rule against giving up too often, without it, and by heart, against players whose way of playing is known exactly (`tests/solver/allins-played.js`). A measurement, nothing to pass | Linux computer of GitHub |
+| `noticed.json` | Sessions between two players in which one goes all-in with any two cards every time the button only calls: how soon 5.41 notices it, how often it gives up then, and what the all-in brings (`tests/solver/noticed.js`). A measurement, nothing to pass | Linux |
+| `matches.json`, `matches.txt` | Solver 5.41 against 5.40, 5.39 and simple ways to play, with and without prize money, with and without adjusting to the others. A measurement, nothing to pass. The comparison report explains it | Linux computers of GitHub |
 | `style.json` | How the three solvers play in the app: how often somebody plays, raises and goes all-in. A measurement, nothing to pass | Linux, real solver |
 | `core.txt` | Tournaments, cash games, your own seat, saved games, session, history, habits of the players, connection to the solver | Linux. Some tests with the real solver, the others with a stand-in or none |
 | `service.txt` | Local web server, saved games and choices, replay, self-checks, settings, "Test this PC", Solver study | Linux |
