@@ -1,0 +1,62 @@
+name: M6.14 matches
+# Solver 5.41, 5.40 and 5.39 play against each other and against simple players on the free computers of GitHub, each share of the matches on a computer of its own.
+# A round starts when a push to the working branch changes the file m614-matches-request.json, which says how the matches are shared out; nothing else starts it.
+# This workflow only reads the repository. The results stand packed in the logs:  node workbench/tests/solver/matches-read.js <run id> <result.json>
+on:
+  push:
+    branches: [claude/eloquent-mendel-0yv73h]
+    paths: [m614-matches-request.json]
+permissions:
+  contents: read
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      shares: ${{ steps.plan.outputs.shares }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with: { node-version: 22.24.0, package-manager-cache: false }
+      - id: plan
+        run: node workbench/tests/solver/matches-read.js plan m614-matches-request.json | tee -a "$GITHUB_OUTPUT"
+
+  matches:
+    needs: plan
+    strategy:
+      fail-fast: false
+      matrix:
+        share: ${{ fromJSON(needs.plan.outputs.shares) }}
+    name: ${{ matrix.share.part }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with: { node-version: 22.24.0, package-manager-cache: false }
+      # The strategy files lie in the repository in parts, the source of solver 5.39 on another branch of it. All of them are compared with their check sums.
+      - name: Strategy files, and the source of solver 5.39
+        working-directory: workbench
+        run: |
+          mkdir "$RUNNER_TEMP/in"
+          for name in live541 live540; do node tools/strategy.js unpack "strategy/$name" "$RUNNER_TEMP/in/$name.dat"; done
+          commit=$(node -p 'require("./tools/inputs.json").windows["solver/EightMax.exe"].obtained.match(/commit ([0-9a-f]{40})/)[1]')
+          git fetch -q --depth 1 origin "$commit"
+          git -C "$GITHUB_WORKSPACE" archive --format=zip -9 "$commit" EightMax > "$RUNNER_TEMP/in/source539.zip"
+          echo "$(cat solver/source539.sha256)  $RUNNER_TEMP/in/source539.zip" | sha256sum -c -
+          unzip -q "$RUNNER_TEMP/in/source539.zip" -d "$RUNNER_TEMP/in"
+      - name: The matches
+        working-directory: workbench
+        env:
+          PART: ${{ matrix.share.part }}
+          EACH: ${{ matrix.share.seconds }}
+        run: node tests/solver/matches541.js "$RUNNER_TEMP/in/live541.dat" "$RUNNER_TEMP/in/live540.dat" "$RUNNER_TEMP/in/EightMax/source/native" "$EACH" "$RUNNER_TEMP/result.json" "$PART"
+      - name: The result, packed
+        if: ${{ !cancelled() }}
+        run: node workbench/tests/solver/matches-read.js pack "$RUNNER_TEMP/result.json"
