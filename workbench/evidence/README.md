@@ -6,8 +6,9 @@ again, its new result takes the place of the old one: failed runs are not kept h
 `development-record.md` describes every fault that was found on the way. (The copy of it in the source package,
 `docs/records/6.14.md`, ends with the build of the release.)
 
-**Two sets of files.** The first Setup and portable ZIP of this milestone, build `69eb0fed69a380c3`, had a fault in the solver
-and were replaced. Everything here belongs to the second set, except the folder `first-files` and `small-raises-before.json`.
+**Three sets of files.** The first Setup and portable ZIP of this milestone, build `69eb0fed69a380c3`, had faults in the solver
+and were replaced. A second set, build `cd4f60ec70973d3c`, had one of them corrected and was never sent. Everything here belongs
+to the third set, except the folders `first-files` and `second-files` and the three files whose names end with `-before.json`.
 
 **Three kinds of computers.** Every result belongs to one of them, and the reports never mix them:
 
@@ -24,11 +25,12 @@ and were replaced. Everything here belongs to the second set, except the folder 
 | `native/system` | The whole app from Setup to uninstall at 125 % scaling, with a real browser | Windows itself |
 | `native/defender` | Microsoft Defender looks through Setup, ZIP and the unpacked program | Windows itself |
 | `native/long-1`, `native/long-2` ... | The long run with ten tables. When one computer was not enough, the next one went on; the last folder has the whole run | Windows itself |
-| `first-files/long-1`, `first-files/long-2` | The long run with the first set of files. The app is the same in both sets, only the solver was corrected | Windows itself |
+| `first-files/long-1`, `second-files/long-1` ... | The long run with the first and the second set of files. The app is the same in all sets, only the solver was corrected | Windows itself |
 | `solver.txt` | Solver 5.41: rules, prize money, small games with known solutions, clear situations, how it notices the habits of others; solver 5.40 and 5.39 unchanged | Linux, real solver |
 | `validation.json`, `validation.txt` | The mathematical checks. The validation report explains each of them | Linux |
 | `values-more-hands.json` | Three situations of the part "values" once more, with more hands. Made by hand, not a part of the validation | Linux |
-| `small-raises-before.json` | What small raises brought an opponent before the solver was corrected | Linux |
+| `small-raises-before.json` | What small raises with short stacks brought an opponent before the first correction of the solver | Linux |
+| `answers-before.json`, `giving-up-before.json` | How often 5.41 gave up, and what other raises brought an opponent, before the second correction | Linux |
 | `matches.json`, `matches.txt` | Solver 5.41 against 5.40, 5.39 and simple ways to play, with and without prize money, with and without adjusting to the others. A measurement, nothing to pass. The comparison report explains it | Linux |
 | `style.json` | How the three solvers play in the app: how often somebody plays, raises and goes all-in. A measurement, nothing to pass | Linux, real solver |
 | `core.txt` | Tournaments, cash games, your own seat, saved games, session, history, habits of the players, connection to the solver | Linux. Some tests with the real solver, the others with a stand-in or none |

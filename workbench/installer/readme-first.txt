@@ -31,6 +31,17 @@ WAY 2: WITHOUT INSTALLING. The file whose name ends with "portable.zip".
   Keep the folder together. You never need to open anything in "app".
 
 
+IF YOU HAVE THE FILES THAT WERE SENT ON 26 DECEMBER
+===================================================
+
+Those files have the same names, but mistakes in the solver. Please delete them
+and use these. If you have installed the first ones, just run this Setup: it
+replaces the program. Your settings, games, history and study library stay.
+
+To see which one you have, open the page Help. Under "Open the manual" it names
+the build. If it says 69eb0fed69a380c3, you still have the first one.
+
+
 WHAT YOU SEE THEN
 =================
 

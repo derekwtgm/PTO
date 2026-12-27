@@ -19,6 +19,7 @@
 //   check541 doubts <live541.dat> <hands> <seeds> <effort>   ordinary decisions, each with many other random cards of the calculation: when an answer says that a choice is clearly behind, is it?
 //   check541 aces <live541.dat> <hands>     raise wars before the flop between players who act at random: how often does the learned strategy fold aces, which is a mistake against such players when only chips count
 //   check541 sizes <live541.dat> <bb> ...    raises of every size before the flop: all 169 hands in the big blind, as at the table. The larger the raise, the more is folded; no all-in for more than three pots that was never learned; some hands always raise again
+//   check541 answers <live541.dat> [bb ...]  every kind of raise before the flop, at tables of two to eight: do all who still have to answer it give up together more often than the price of the raise allows, and is a smaller raise given up more often than the all-in?
 //   check541 bettors <live541.dat>          somebody whose raises are smaller or larger than usual: his all-in stays an all-in, the rest changes its size and nothing else
 #include <cstdio>
 #include <ctime>
@@ -501,6 +502,47 @@ static int sizes(const char* file, const std::vector<int>& depths) {
   std::printf("]}\n"); return 0;
 }
 
+/** Every kind of raise before the flop: the first one, one over a call, the second, third and fourth, from every seat, in many sizes up to the all-in. How often do all who still have to answer it give up together, by the learned strategy as the live calculation reads it?
+ *  With chips the limit is counted here on its own: whoever raises with any two cards, still wins 15 of 100 pots when he is called and gives up when he is raised (unless 15 of 100 are enough to go on) must not come out ahead of giving up (or of checking, when that costs nothing). With prize money nothing is as simple, because everybody
+ *  else has more to lose than to win: there the same count, with what the chips are worth, is only told (over: how far beyond it). Everywhere: a smaller raise must not be given up clearly more often than the all-in. */
+static int answers(const char* file, std::vector<double> depths) {
+  Policy policy; if (!policy.open(file)) { std::fprintf(stderr, "no strategy\n"); return 2; } if (depths.empty()) depths = { 5, 6.3, 8, 10, 12.5, 15, 17, 20, 25, 32, 40, 50, 70, 100, 150, 200 };
+  struct Found { long raises = 0, often = 0, less = 0; double over = 0, most = 0, mostLess = 0; std::string where, whereLess; }; std::map<std::string, Found> all; std::mutex lock; struct Job { int n; double bb; bool prizes; }; std::vector<Job> jobs; std::atomic<size_t> next{0}; std::atomic<long> wrong{0};
+  for (int prizes : { 0, 1 }) for (int n : { 2, 3, 4, 6, 8 }) for (double bb : depths) if (!prizes || bb <= 60) jobs.push_back({ n, bb, prizes > 0 });
+  parallel([&](int) { for (size_t j; (j = next++) < jobs.size();) {
+    const Job& x = jobs[j]; Question base; base.stakes = Stakes{ 50, 100, 10, false, 0 }; base.dealer = 0; const int chips = int(x.bb * 100 + .5), full = chips - 10; for (int i = 0; i < SEATS; i++) base.chips[i] = i < x.n ? chips : 0; if (x.prizes) base.prize = { 5000, 3000, 2000 };
+    std::vector<int> order; if (x.n == 2) order = { 0, 1 }; else { for (int i = 3; i < x.n; i++) order.push_back(i); for (int i : { 0, 1, 2 }) order.push_back(i); } const size_t m = order.size(); using Steps = std::vector<Question::Step>; const auto pass = [](Steps s, size_t k) { for (; k > 0; k--) s.push_back({ FOLD, 0 }); return s; }; const auto then = [](Steps s, int action, int to) { s.push_back({ action, to }); return s; };
+    const auto look = [&](const std::string& kind, const Steps& before, std::vector<int> sizes) {
+      Table t; t.start(base.chips, 0, base.stakes); for (const auto& s : before) t.act(s.action == 2 ? int(ALLIN) : s.action, s.to); if (t.over || t.street) return; const Legal l = t.legal(); if (!l.canRaise) return; const int by = t.actor, put = t.bet[by], pot = t.pot(), high = t.currentBet;
+      for (double f : { .4, .55, .7, .85, .95 }) sizes.push_back(int(f * full / 10) * 10); sizes.push_back(full); std::sort(sizes.begin(), sizes.end()); sizes.erase(std::unique(sizes.begin(), sizes.end()), sizes.end()); struct Did { int to; double none, again; }; std::vector<Did> folds;      // again: how often somebody raises again
+      for (int to : sizes) if (to <= full && (to >= l.minRaiseTo || to == full)) {
+        double none = 1, again = 0; Steps s = then(before, 2, to); bool good = true; for (int k = 0; k < SEATS; k++) {
+          Question q = base; q.steps = s; Live a(policy, Tuning{}, q); if (!a.open(false, true)) { good = false; break; } for (const auto& y : s) { if (!a.possible(y)) { good = false; break; } a.advance(y); } if (!good || a.table.over || a.table.street) break;
+          q.seat = a.table.actor; Live g(policy, Tuning{}, q); if (!g.replay(true)) { good = false; break; } const Live::Hands his = g.handsOf(q.seat, 0); double fold = 0, call = 0, sum = 0; g.spot().each([&](int at, float w) { for (int h = 0; h < CLASSES; h++) { float y[ACTIONS]; if (his.mass[h] > 0 && g.ask(at, h, y)) { fold += w * his.mass[h] * y[FOLD]; call += w * his.mass[h] * y[CALL]; sum += w * his.mass[h]; } } }); if (sum > 0) again += none * std::max(0., 1 - (fold + call) / sum); none *= sum > 0 ? fold / sum : 1; s.push_back({ FOLD, 0 });
+        }
+        if (!good) { wrong++; continue; } folds.push_back({ to, none, again });
+      }
+      Question q = base; Live money(policy, Tuning{}, q); if (!money.open(false, true)) { wrong++; return; } Found f; const double alone = folds.empty() || folds.back().to != full ? 1 : folds.back().none; const auto told = [&](int to, double none, double limit) { std::string s = std::to_string(x.n) + " players, " + std::to_string(x.bb).substr(0, 5) + " BB,"; for (const auto& y : before) s += y.action == 2 ? " r" + std::to_string(y.to / 100.).substr(0, 5) : y.action ? " c" : " f"; char b[90]; std::snprintf(b, sizeof b, ", raise to %.2f: given up in %.1f %%, limit %.1f %%", to / 100., 100 * none, 100 * limit); return s + b; };
+      for (const auto& [to, none, again] : folds) {
+        const double risk = to - put, called = .15 * (pot + risk + to - high), idle = high <= put ? .15 * pot : 0, more = full - to, on = std::max(0., .15 * (pot + risk + to - high + 2 * more) - more); double limit; f.raises++;      // everybody has the same chips, so the one who calls can match the raise
+        if (!x.prizes) limit = (risk + idle - called + again * std::max(0., called - on)) / (risk - called + pot);      // with prizes he wins all or nothing
+        else { double y[SEATS]; for (int i = 0; i < SEATS; i++) y[i] = t.stack[i]; int who = -1; for (int i = 0; i < SEATS; i++) if (i != by && (t.live() >> i & 1) && (who < 0 || t.bet[i] > t.bet[who])) who = i; const auto worth_ = [&](double mine) { double z[SEATS]; std::copy(y, y + SEATS, z); z[by] += mine - risk; z[who] += pot + risk - mine; return money.money.value(z, by); }; const double win = worth_(risk + pot), leave = high <= put ? .15 * win + .85 * worth_(risk) : worth_(risk), lose = .15 * worth_(pot + risk + to - high) + .85 * worth_(0), left = std::max(worth_(0), .15 * worth_(pot + risk + to - high + more) + .85 * worth_(-more)); limit = win > lose ? (leave - lose + again * std::max(0., lose - left)) / (win - lose) : 1; }
+        const double over = none - limit, less = none - alone; f.often += over > .02; f.over += std::max(0., over); if (over > f.most) { f.most = over; f.where = told(to, none, limit); } f.less += less > .05; if (less > f.mostLess) { f.mostLess = less; f.whereLess = told(to, none, alone); }
+      }
+      std::lock_guard<std::mutex> g(lock); Found& a = all[(x.prizes ? "prizes, " : "chips, ") + kind]; a.raises += f.raises; a.often += f.often; a.less += f.less; a.over += f.over; if (f.most > a.most) { a.most = f.most; a.where = f.where; } if (f.mostLess > a.mostLess) { a.mostLess = f.mostLess; a.whereLess = f.whereLess; }
+    };
+    for (size_t i = 0; i + 1 < m; i++) {
+      const Steps s = pass({}, i); look("first raise", s, { 200, 210, 250, 300, 400, 550, 700, 1000, 1500 });
+      for (size_t k = i + 1; k < m; k++) {
+        look("raise over a call", pass(then(s, CALL, 0), k - i - 1), { 200, 250, 300, 400, 550, 700, 1000 }); if (x.bb < 8) continue; const Steps two = pass(then(s, 2, 210), k - i - 1); look("second raise", two, { 420, 460, 670, 950, 1300 }); if (x.bb < 17) continue;
+        const Steps three = pass(then(two, 2, 670), m - 1 - k + i); look("third raise", three, { 1130, 1340, 1500, 1800, 2200 }); if (x.bb >= 40) look("fourth raise", pass(then(three, 2, 1500), k - i - 1), { 2330, 3000, 3300, 4000 });
+      }
+    }
+  } });
+  std::printf("{\"wrong\":%ld,\"kinds\":[", wrong.load()); bool comma = false; for (const auto& [name, f] : all) { std::printf("%s{\"kind\":\"%s\",\"raises\":%ld,\"tooOften\":%ld,\"over\":%.4f,\"most\":%.4f,\"where\":\"%s\",\"moreThanAllIn\":%ld,\"mostMore\":%.4f,\"whereMore\":\"%s\"}", comma ? "," : "", name.c_str(), f.raises, f.often, f.over / double(f.raises), f.most, f.where.c_str(), f.less, f.mostLess, f.whereLess.c_str()); comma = true; }
+  std::printf("]}\n"); return 0;
+}
+
 /** Where the shares of a situation begin in the file, -1 = nowhere. */
 static int32_t place(const Policy& p, int s) { const int32_t k = p.page[s / PAGE], l = k < 0 ? -1 : p.paper[size_t(k) * (PAGE / ROW) + size_t(s % PAGE / ROW)]; return l < 0 ? -1 : p.row[size_t(l) * ROW + size_t(s % ROW)]; }
 static int files(const char* all, const char* small) {
@@ -523,6 +565,7 @@ int main(int n, char** a) {
   if (what == "deep" && n == 6) return deep(a[2], std::atoi(a[3]), std::atof(a[4]), std::atoi(a[5]));
   if (what == "bettors" && n == 3) return bettors(a[2]);
   if (what == "sizes" && n >= 4) { std::vector<int> bb; for (int i = 3; i < n; i++) bb.push_back(std::atoi(a[i])); return sizes(a[2], bb); }
+  if (what == "answers" && n >= 3) { std::vector<double> bb; for (int i = 3; i < n; i++) bb.push_back(std::atof(a[i])); return answers(a[2], bb); }
   if (what == "unlearned" && n == 4) return unlearned(a[2], std::atoi(a[3]));
   if (what == "errors" && n == 4) return errors(a[2], std::atoi(a[3]));
   if (what == "aces" && n == 4) return aces(a[2], std::atoi(a[3]));

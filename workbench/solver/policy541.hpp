@@ -86,6 +86,12 @@ struct Policy {
     return true;
   }
 
+  /** Which part of each group folds in one situation, all groups at once; -1 where nothing was learned. again: which part raises. */
+  void folds(int situation, int groups, float* out, float* again) const {
+    const int32_t k = page[situation / PAGE], l = k < 0 ? -1 : paper[size_t(k) * (PAGE / ROW) + size_t(situation % PAGE / ROW)], at = l < 0 ? -1 : row[size_t(l) * ROW + size_t(situation % ROW)]; if (at < 0) { std::fill(out, out + groups, -1.f); return; }
+    const uint8_t mask = choices(situation), *q = body + size_t(at); const size_t w = size_t(width(mask)), from = mask >> FOLD & 1;
+    for (int g = 0; g < groups; g++, q += w) { if (q[0] == 255) { out[g] = -1; continue; } out[g] = from ? float(q[0]) * .004f : 0; int up = 0; for (size_t i = from; i < w; i++) up += q[i]; again[g] = float(up) * .004f; }
+  }
   /** The learned shares of one group in one situation (the choices are those of choices(situation)). False when it was never learned. */
   bool shares(int situation, int group, float* p) const {
     const int32_t k = page[situation / PAGE], l = k < 0 ? -1 : paper[size_t(k) * (PAGE / ROW) + size_t(situation % PAGE / ROW)], at = l < 0 ? -1 : row[size_t(l) * ROW + size_t(situation % ROW)]; if (at < 0 || group == 255) return false;

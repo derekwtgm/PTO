@@ -74,7 +74,7 @@ inline int live(const char* build) {
     if (x.empty()) return 3; double left = 0; for (double y : x) left += y; for (double& y : x) y /= left; a.chosen = Live::draw(a.choices, x, q.roll); a.method = "style"; for (int& y : a.assumed) y = -1; a.money = t.money.on; a.risk = 1; a.ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - began).count(); if (a.chosen < 0) return 3; print(q, a, build); return 0;
   }
   if (o.rivals) {      // the others really play these styles: what they can hold and how they go on is known
-    Tuning t; t.solve = false; t.calm = .002; t.small = .01; t.unmet = t.prized = t.early = 1; t.sizes = 2; o.against[q.seat] = S_LEARNED;      // their play is known, so the best choice may be taken nearly alone
+    Tuning t; t.solve = false; t.calm = .002; t.small = .01; t.unmet = t.prized = t.early = 1; t.sizes = 2; t.work *= 4; o.against[q.seat] = S_LEARNED;      // their play is known, so the best choice may be taken nearly alone, and then its value must be known well: before the flop, with six players, the usual work is 1,200 deals
     Truth game(policy, t, q, o.against); if (!game.replayReally()) return refuse(game.wrong ? game.wrong : "it is not the turn of this seat"); const Answer a = game.decide(); if (a.chosen < 0) { std::fprintf(stderr, "%s\n", game.wrong ? game.wrong : "no result"); return 3; } print(q, a, build); return 0;
   }
   Live game(policy, Tuning{}, q); if (!game.replay()) return refuse(game.wrong); const Answer a = game.decide(); if (a.chosen < 0) { std::fprintf(stderr, "%s\n", game.wrong ? game.wrong : "no result"); return 3; } print(q, a, build); return 0;

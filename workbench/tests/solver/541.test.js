@@ -246,6 +246,22 @@ describe('solver 5.41 from the inside', { concurrency: 2 }, () => {
     }
     const { small } = require('./small-raises.js'), x = await small(EXE, { effort: 2, spots: [[2, 8, 0, 'BTN/SB'], [6, 12.5, 0, 'UTG'], [6, 17, 0, 'BTN', 'CO'], [6, 8, 1, 'UTG']] }); assert.equal(x.rows.length, 11); assert.ok(x.ok, JSON.stringify(x))
   })
+  // Found in the second examination, on 26 December 2026. A raise to 14 or 17 of 20 big blinds was given up more often than the all-in, a raise over a call of the button in up to nine of ten cases, and a second raise was hardly ever defended against a third.
+  test('nobody gives up too often: raises of every kind before the flop, against the price of the raise and against the all-in', { ...needs, timeout: 600000 }, () => {
+    const x = of('answers', DATA, '10', '25', '100'); assert.equal(x.wrong, 0); assert.ok(x.kinds.length === 9 && x.kinds.every((k) => k.raises >= 50), JSON.stringify(x))
+    for (const k of x.kinds) { assert.equal(k.moreThanAllIn, 0, k.kind + ', a smaller raise is given up more often than the all-in: ' + k.whereMore); if (k.kind.startsWith('chips')) assert.equal(k.tooOften, 0, k.kind + ', more often than the price allows: ' + k.where); else assert.ok(k.over < .01, JSON.stringify(k)) }
+  })
+  test('raises that the solver itself seldom makes bring next to nothing, big hands go on against a first all-in, and the big blind does not bet into the raiser with everything', { ...needs, timeout: 600000 }, async () => {
+    const { giving, RAISES, HANDS } = require('./giving-up.js'), some = new Set(['6 20 f f f r2.1 f', '6 15 f f f c', '6 40 f f f r2.1 f r6.7', '4 30 f']), x = await giving(EXE, { effort: 2, raises: RAISES.filter((r) => some.has([r[1], r[2], r[5]].join(' '))), hands: HANDS, flops: ['Kd5s2c'] })
+    assert.ok(x.raises.length >= 6 && x.hands.length > 20 && x.flops.length === 1); for (const r of [...x.raises, ...x.hands, ...x.flops]) assert.ok(r.ok, JSON.stringify(r))
+  })
+  // Found in the third examination, on 27 December 2026: after the flop the calculation added up places of an array that nobody had ever filled. Small raises were valued up to three big blinds too high, and were made far too often.
+  test('no answer depends on memory that was never set', { ...needs, skip: needs.skip || (spawnSync('valgrind', ['--version']).status === 0 ? false : 'the memory checker valgrind is not installed'), timeout: 900000 }, () => {
+    const ALL = [
+      { chips: [100, 100, 100], seat: 0, hero: '7h9h', board: '6c5d4hKs', actions: 'r2.1 f c c r3.3 c r3.85', more: { also: [770] } }, { chips: [20, 20], seat: 0, hero: 'Kd7s', board: '4dTsQs', actions: 'r2.1 c r1', more: { also: [230] } }, { chips: six(150), seat: 0, hero: '8cKc', board: '3c7d7h6s', actions: 'f f f r2.1 f c c c r2.1' },
+      { chips: six(100), seat: 1, hero: 'AsQd', board: 'Ts8c3d', actions: 'c c f c c c' }, { chips: [40, 40], seat: 1, hero: 'JhTc', board: 'Jd8s4c2h6d', actions: 'r2.1 c c c c c' }, { chips: six(20), seat: 2, hero: 'KdQs', actions: 'f f f r2.7 f' }, { chips: [15, 15, 15, 15], seat: 2, hero: 'Qh8d', prizes: [5000, 3000, 2000], actions: 'f f r5' }, { chips: eight(25), seat: 5, hero: 'AcKh', actions: 'r2.1 f' }, { chips: six(40), seat: 2, hero: 'Td9d', actions: 'f f f r2.7 f', more: { against: [0, 3] } }, { chips: [40, 40], seat: 1, hero: 'Td9d', board: 'Tc7s2d', actions: 'r2.1 c c r1.3', more: { against: [0, 1] } }]
+    for (const q of ALL) { const r = spawnSync('valgrind', ['-q', '--error-exitcode=9', EXE, '--live541'], { input: line({ effort: 1, ...q }) + '\n', encoding: 'utf8', timeout: 300000, maxBuffer: 1 << 28 }); assert.equal(r.status, 0, JSON.stringify(q) + ': ' + r.stderr.slice(0, 1500)) }
+  })
   // The validation report has the sharp limit of 1 %. This one also holds for a strategy that has learned only for a short time.
   test('aces are hardly ever folded in raise wars when only chips count', { ...needs, timeout: 300000 }, () => { const x = of('aces', DATA, '40000'); assert.equal(x.chips.length, 5); for (const k of x.chips) assert.ok(k.n > 1000 && k.fold < .06, JSON.stringify(x)) })
   test('with other random cards the values differ as much as their errors say, also when the hands of the others hardly fit together', { ...needs, timeout: 600000 }, () => {

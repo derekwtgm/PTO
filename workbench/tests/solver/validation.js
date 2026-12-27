@@ -1,6 +1,6 @@
 'use strict'
 // The mathematical checks of solver 5.41, for the report. Some have a result that is known or can be counted a second way (they must pass), others measure (how much can still be won against the learned strategy).
-//   node tests/solver/validation.js <live541.dat> <live540.dat> <result.json> [part ...]      parts: chances, calls, clashes, ranges, folded, values, errors, doubts, unlearned, rivers, deep, aces, sizes, small, prizes, river, situations, positions, textbook, known, recognise, best
+//   node tests/solver/validation.js <live541.dat> <live540.dat> <result.json> [part ...]      parts: chances, calls, clashes, ranges, folded, values, errors, doubts, unlearned, rivers, deep, aces, sizes, answers, small, giving, prizes, river, situations, positions, textbook, known, recognise, best
 // The result file is written after each part. Started again, it goes on with what is missing (for another strategy file or another source of the solver it begins anew).
 const fs = require('node:fs'), os = require('node:os'), path = require('node:path'), { spawnSync } = require('node:child_process'), { createHash } = require('node:crypto'), { sourceOf } = require('./helpers.js')
 const [data, past, out, ...parts] = process.argv.slice(2)
@@ -47,6 +47,8 @@ const listed = (part, plan, of) => {      // a list of runs, each saved at once
   inside('aces', [data, 400000], (x) => x.chips.every((k) => k.n > 10000 && k.fold < 0.01))
   // raises of every size before the flop, as at the table: no huge all-in that was never learned, some hands always raise again, and the larger the raise, the more is folded (2 points are allowed for the learning and the grid of sizes)
   inside('sizes', [data, 10, 15, 25, 50, 100, 200], (x) => x.decisions > 8000 && x.wrong === 0 && x.neverLearned === 0 && x.rows.every((r) => r.did[2] + r.did[3] >= 1) && x.rows.every((r, i) => !i || r.bb !== x.rows[i - 1].bb || r.by !== x.rows[i - 1].by || r.did[0] > x.rows[i - 1].did[0] - 2))
+  // some 40,000 raises of every kind before the flop: all who still have to answer never give up together more often than the price of the raise allows (with prize money that count is only a rough one, so it is told, but not judged), and never clearly more often than against the all-in
+  inside('answers', [data], (x) => x.wrong === 0 && x.kinds.length === 10 && x.kinds.every((k) => k.raises > 50 && k.moreThanAllIn === 0 && (k.kind.startsWith('prizes') || k.tooOften === 0)))
   inside('prizes', [], (x) => x.table < 1e-12 && x.sums < 1e-12 && x.others < 2e-6 && Math.abs(x.thousandEqual - 0.001) < 1e-7 && Math.abs(x.mixedSum - 1) < 1e-4 && Math.abs(x.fiveThousand - 0.0002) < 1e-7)
   inside('river', [], (x) => x.aces > 0.999 && Math.abs(x.queens - 0.5) < 0.01 && x.gap < 0.001 && x.wideGap400 < 0.005)
   inside('situations', [200000], (x) => x.faults === 0)
@@ -55,6 +57,7 @@ const listed = (part, plan, of) => {      // a list of runs, each saved at once
     const c = spawnSync('g++', ['-std=c++20', '-O3', '-march=native', '-I' + source(''), code, '-o', exe, '-pthread'], { encoding: 'utf8' }); if (c.status !== 0) throw new Error(c.stderr); return exe
   }
   if (wanted('small')) { const x = await require('./small-raises.js').small(live()); result.parts.small = x; save(); console.log((x.ok ? 'passed  ' : 'FAILED  ') + 'small  at most ' + x.mostBB + ' BB and ' + x.mostPercent + ' % of the prizes per hand') }
+  if (wanted('giving')) { const x = await require('./giving-up.js').giving(live()); result.parts.giving = x; save(); console.log((x.ok ? 'passed  ' : 'FAILED  ') + 'giving  a raise that the solver seldom makes itself brings at most ' + x.mostBB + ' BB and ' + x.mostPercent + ' % of the prizes per hand') }
   if (wanted('positions')) {
     const { ok, ...found } = require('./positions.js').positions(live()); result.parts.positions = { ok, ...found }; save(); console.log((ok ? 'passed  ' : 'FAILED  ') + 'positions  ' + found.asked + ' situations, faults: ' + JSON.stringify(found.faults))
   }
