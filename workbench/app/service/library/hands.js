@@ -1,7 +1,7 @@
 'use strict'
 // The hands of the study library (docs/design-6.14.md 3.1, 3.3, 3.4): taking them in, changing, finding and showing them. Every hand is played
 // again through the rules of the app before it is taken (walk.js), so what stands in the library can have happened.
-const { createHash } = require('node:crypto'), { visible } = require('./beside.js')
+const { createHash } = require('node:crypto'), { visible, former } = require('./beside.js')
 const { refusal } = require('../http.js'), { PRIZES } = require('../config.js')
 const { complete, frames, steps, whole, SEATS } = require('./walk.js'), { MARKS, marksOf, wonOf } = require('./marks.js'), T = require('./text.js'), { money, LATE } = require('./spot.js'), { inBlinds } = require('../decision.js')
 
@@ -227,9 +227,11 @@ function create(ctx) {
   }
 
   const count = (x, least, most, other) => { const n = Number(x); return x !== null && x !== '' && Number.isInteger(n) ? Math.min(most, Math.max(least, n)) : other }
+  /** A review as the page gets it: one of an earlier build says so. */
+  const judged = (r) => r && former(r, ctx.solver?.status?.().build) ? { ...r, notes: [...(r.notes || []), 'An earlier build of solver 5.41 made this review. "Review again" asks the one in this program.'] } : r
   const routes = {
     'GET /api/library/hands': (q) => { const list = find(q), offset = count(q.get('offset'), 0, 1e9, 0); return { total: list.length, hands: list.slice(offset, offset + count(q.get('limit'), 1, MOST_LISTED, LIMIT)).map(lineOf) } },
-    'GET /api/library/hand': (q) => { const h = need(q.get('id')), { key, decisions, review, ...hand } = h; return { hand, frames: frames(h), decisions: steps(h), review, ...((h.unsure || h.posts) && { notes: [...(h.unsure ? [T.RAISES] : []), ...(h.posts ? [extra(h)] : [])] }) } },
+    'GET /api/library/hand': (q) => { const h = need(q.get('id')), { key, decisions, review, ...hand } = h; return { hand, frames: frames(h), decisions: steps(h), review: judged(review), ...((h.unsure || h.posts) && { notes: [...(h.unsure ? [T.RAISES] : []), ...(h.posts ? [extra(h)] : [])] }) } },
     'POST /api/library/hand/keep': async ({ session = 'current', table = null, hand }) => {
       if (typeof session !== 'string' || !whole(hand, 1) || (table !== null && !whole(table, 1))) badRequest()
       const found = await ctx.history.record({ session, table, hand }); if (!found) no('no-hand', 'This hand is not in the history any more. Choose another one.', 404)

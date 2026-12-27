@@ -61,7 +61,7 @@
   <ol class="steps">
     <li>Double-click <b>EightMax-Workbench-0.37.0-M6.14-Setup.exe</b>. If your browser holds the download back, see the box below.</li>
     <li>Windows may show a blue message: "Windows protected your PC". Choose <b>More info</b>, then <b>Run anyway</b>. The box below explains why.</li>
-    <li>Click <b>Install</b>. It usually takes a minute or two.</li>
+    <li>Click <b>Install</b>. It usually takes less than a minute.</li>
     <li>Click <b>Finish</b>. The app starts by itself. The first start takes a few seconds longer, because the app unpacks what the solver has learned. This happens only once.</li>
   </ol>
   <figure class="small"><img src="pictures/setup.png" alt="The Setup window"><figcaption>The Setup window. It asks nothing else.</figcaption></figure>
@@ -75,7 +75,7 @@
     <li>Right-click <b>EightMax-Workbench-0.37.0-M6.14-portable.zip</b> and choose <b>Extract All...</b></li>
     <li>In the window that opens, open the folder <b>EightMax Workbench</b> and double-click <b>EightMax Workbench</b>, the file with the golden 8. The first start takes a few seconds longer here, too.</li>
   </ol>
-  <p>Do not start the app from inside the ZIP. Windows shows the inside of a ZIP like a folder, but a program cannot find its other files there. If you do it by accident, the app tells you and nothing is broken.</p>
+  <p>Do not start the app from inside the ZIP. Windows shows it like a folder, but a program cannot find its other files there. If you do it by accident, the app tells you, or the installed copy opens. Nothing is broken.</p>
 </section>
 
 <section>
@@ -198,7 +198,7 @@
   <table class="plain-table">
     <tr><td><b>BB</b></td><td>What the choice brings on average, compared with giving up the hand. The unit is the big blind (BB). If "Call" says +0.80 and "Raise to 2.5" says +1.10, the solver expects a little more from the raise.</td></tr>
     <tr><td><b>taken</b></td><td>How often it would take this choice now, after calculating, if it were in the same place 100 times.</td></tr>
-    <tr><td><b>learned</b></td><td>How often it would have taken it by heart. A raise that the solver seldom or never makes with this hand is not listed, because its value could only be guessed. So these can make less than 100 together.</td></tr>
+    <tr><td><b>learned</b></td><td>How often it would have taken it by heart. Before the flop that includes some weak calls that it makes on purpose, so that raising with any two cards does not pay against it. A raise that the solver seldom or never makes with this hand is not listed there, because its value could only be guessed. So these can make less than 100 together. After the flop other sizes are listed too, with the word "never" here.</td></tr>
     <tr><td>The thin line in a bar</td><td>How far chance can easily move the number (<a href="#solver"></a>).</td></tr>
   </table>
   <p>In a tournament with several prizes the first number means something else. <a href="#prizes"></a> explains it.</p>
@@ -285,7 +285,7 @@
   </table>
   <p>You can also use the keyboard: <b>F</b> folds, <b>C</b> checks or calls, <b>R</b> goes to the field for the amount, and Enter there raises. While checking is free, F does nothing. If a call takes all your chips, press Enter after C. If you press a button twice by mistake, it counts only once.</p>
   <h3>After the hand</h3>
-  <p>When a hand is over, you see how your decisions looked to the solver, and which choice had the best estimate. "Estimated loss: 0.40 BB" means that your choice brings about 0.4 big blinds less on average than that one. Two kinds of differences are told but not counted: a difference that can be chance, and a choice that the solver often takes itself, as long as it costs no more than a small mistake. What it often does by heart counts as a small mistake at most. If you have made a raise that the solver never makes itself, the page asks you to take its value with care. The study library judges by the same rules (<a href="#review"></a>).</p>
+  <p>When a hand is over, you see how your decisions looked to the solver, and which choice had the best estimate. "Estimated loss: 0.40 BB" means that your choice brings about 0.4 big blinds less on average than that one. Two kinds of differences are told but not counted: a difference that can be chance, and a choice that the solver often takes itself, as long as it costs no more than a small mistake. What it often does by heart counts as a small mistake at most, and as nothing when it also often takes it now. If you have made a raise that the solver never makes itself, the page asks you to take its value with care. The study library judges by the same rules (<a href="#review"></a>).</p>
   <figure><img src="pictures/review.png" alt="Your decisions after the hand"><figcaption>After the hand: your decisions, seen by the solver.</figcaption></figure>
   <p>Click a line to see all choices. <b>Look at this hand again</b> opens the replay. From there you can keep the hand in the study library and have it reviewed more thoroughly (<a href="#review"></a>).</p>
   <p>Take this as a second opinion, not as the truth. The solver estimates, and a single hand is mostly luck.</p>
@@ -571,7 +571,7 @@
   <p>The solver mixes its play, so it takes some of these choices itself. The app counts that in your favour:</p>
   <ul>
     <li><b>What it takes often</b> is called Good, and what it takes now and then is called Fine, as long as it costs no more than a small mistake. "Often" means at least 25 of 100 times, or more often than anything else. "Now and then" means at least 5 of 100 times.</li>
-    <li><b>What it does by heart</b> in at least 10 of 100 cases counts as a small mistake at most. The app then says how often, and how much of the loss it counts. This does not hold when the solver knows more about the others (see below).</li>
+    <li><b>What it does by heart</b> in at least 10 of 100 cases counts as a small mistake at most. The app then says how often, and how much of the loss it counts. If the solver also often takes this choice now, it is Good and nothing is counted. This does not hold when it knows more about the others (see below).</li>
     <li><b>In all other cases</b> only the cost counts.</li>
   </ul>
   <p>The app calls something a mistake only if the difference is more than twice the chance error. Behind the word it says how sure that is: "The calculation is clear about this, as long as the others play as it assumes", or "This is likely, but not certain". If it says that the solver has never learned such a situation, or never makes such a raise itself, take the word with care.</p>
@@ -878,7 +878,7 @@
   </table>
   <p>You can paste such a line into the address bar of the Windows Explorer.</p>
   <p><b>Backup:</b> to keep a copy of your library, close the app and copy the folder <b>library</b>. For the hands alone, <b>Everything (JSON)</b> is enough (<a href="#library"></a>).</p>
-  <p><b>Update:</b> run the new Setup program. It replaces the old version and keeps your settings, saved games, history and library.</p>
+  <p><b>Update:</b> close the app and run the new Setup program, also when it says that this version is already there. Portable: delete the old folder and extract the new ZIP. Your settings, saved games, history and library stay. Reviews by an earlier build of the solver say so.</p>
   <p><b>Remove:</b> open Windows Settings, then Apps, find EightMax Workbench and choose Uninstall. Your things stay on the PC. If you tick <b>Also delete my settings, saved games, study library, history, reports and logs</b>, all of that is deleted for good, also your hands with their notes and reviews, your ranges and your training. Studies saved in Solver study stay in <b>Documents\EightMax</b>. If something is left in the folder afterwards, the last page names the folder and says why.</p>
   <p>To remove the portable version, close the app and delete its folder. What it has saved is in <b>%LOCALAPPDATA%\EightMax Workbench</b>. You can delete that folder too.</p>
   <p><b>Older versions:</b> Setup replaces a version that was installed before. Folders that you have unpacked yourself, from a portable ZIP or from a version before 6.12, stay as they are.</p>

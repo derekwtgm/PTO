@@ -58,4 +58,7 @@ const reviewOf = (x, actions) => kept(() => { const r = review(x), steps = new S
 /** The decisions that were kept with a hand, or none. */
 const decisionsOf = (x) => kept(() => decisions(x), [])
 
-module.exports = { visible, reviewOf, decisionsOf }
+/** Two builds of the solver can have the same version, so what an earlier one has calculated has to say so. The first argument: a review or a calculation as it was stored; ours: the build of the solver in this program, when it is known. */
+const former = ({ version, versions = [version], build }, ours) => !!build && !!ours && build !== ours && versions.includes('5.41')
+
+module.exports = { visible, reviewOf, decisionsOf, former }

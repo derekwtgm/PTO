@@ -279,6 +279,13 @@ test('calculations are kept with question, answer, version, build and time, and 
   await assert.rejects(L.call('GET /api/library/calculation', { id: 'nothing' }), says('no-calculation', /not there any more/)); await assert.rejects(L.call('POST /api/library/calculation/keep', { id: 'nothing' }), says('no-calculation', /calculate it again/)); await L.close()
 })
 
+test('a calculation of an earlier build of the solver says so when it is opened again', async () => {
+  const S = told(), L = library(S, { hands: [HAND()] }), keep = async (x) => { await L.call('POST /api/library/calculation/keep', { id: x.id }); return x.id }, said = async (id) => (await L.call('GET /api/library/calculation', { id })).changed, words = 'An earlier build of solver 5.41 has calculated this. The one in this program can come to other numbers.'
+  const answer = await keep(await L.call('POST /api/library/answer', { id: 'aaaaaaaa', step: 9 })), three = await keep(await L.finished(await L.call('POST /api/library/compare', { id: 'aaaaaaaa', step: 9 }))), old = await keep(await L.call('POST /api/library/node', { spot: s, version: '5.40' }))
+  for (const id of [answer, three, old]) assert.equal(await said(id), undefined); S.build = 'newer'; assert.deepEqual([await said(answer), await said(three), await said(old)], [words, words, undefined], '5.40 has not changed')
+  L.ctx.parts.hands.change('aaaaaaaa', { rules: { rakePercent: 5, rakeCapBB: 1 } }); assert.match(await said(answer), /^An earlier build .* other numbers\. This calculation counted another rake than the hand has now\. /); S.build = null; assert.match(await said(answer), /^This calculation counted another rake/); await L.close()
+})
+
 test('only the newest results wait to be kept, and a full library says so', async () => {
   const L = library(told(), { most: 1 }), list = []; for (let i = 0; i < 42; i++) list.push((await L.call('POST /api/library/answer', { spot: { ...s, stacks: [10000, 5000 + i] } })).id); assert.equal(new Set(list).size, 42); await assert.rejects(L.call('GET /api/library/calculation', { id: list[1] }), says('no-calculation', /./)); await L.call('GET /api/library/calculation', { id: list[2] })
   await L.call('POST /api/library/calculation/keep', { id: list[2] }); await assert.rejects(L.call('POST /api/library/calculation/keep', { id: list[41] }), says('library-full', /full/)); assert.equal(L.study.view().calculations, 1); await L.close()

@@ -2,7 +2,7 @@
 // The calculations of the study library (docs/design-6.14.md 3.4, 3.5): one decision, the strategy for all hands, the versions of the solver side by side, the
 // review of whole hands, and what the user keeps of all that. Every number says which version gave it, and how sure it is.
 // All questions go into the lane "study" of the solver, so tables that play never wait for them. What is finished is stored; what is cancelled leaves nothing half done.
-const { randomBytes } = require('node:crypto')
+const { randomBytes } = require('node:crypto'), { former } = require('./beside.js')
 const { UserError, Refusal } = require('../errors.js'), { ADAPT } = require('../config.js'), { PRIZE_POOL, inBlinds, illegal, noiseOf, nearly, asMade } = require('../decision.js')
 const spot = require('./spot.js'), questions = require('./questions.js'), judging = require('./judge.js'), charts = require('./charts.js')
 
@@ -329,12 +329,13 @@ function create(ctx) {
 
   const wrong = () => no('bad-request', 'The program did not understand this request. Reload the page and try again.')
   const text = (x, most) => typeof x === 'string' && x.trim() ? x.trim().slice(0, most) : null
-  /** A hand from a text can get prizes or a rake later. What was calculated before is kept, but it says that it counts something else: { changed: a sentence }, or nothing. */
-  const dated = ({ hand, spot: s }) => {
-    const h = hand && s ? ctx.parts.hands.get(hand) : null; if (!h) return {}
+  /** What was calculated before is kept, but it says when it would come out differently now: { changed: sentences }, or nothing. Another build of 5.41 has calculated it, or its hand, one from a text, got prizes or a rake later. */
+  const dated = (x) => { const words = [former(x, solver.status().build) && 'An earlier build of solver 5.41 has calculated this. The one in this program can come to other numbers.', otherRules(x)].filter(Boolean); return words.length ? { changed: words.join(' ') } : {} }
+  const otherRules = ({ hand, spot: s }) => {
+    const h = hand && s ? ctx.parts.hands.get(hand) : null; if (!h) return null
     const { prizes, others, rakePercent, rakeCapBB } = h.rules || {}, same = (...pairs) => pairs.every(([a, b]) => JSON.stringify(a) === JSON.stringify(b)), paid = h.kind === 'tournament'
-    if (paid ? same([s.prizes, prizes ?? null], [s.others, prizes ? others ?? null : null]) : same([s.rakePercent, rakePercent || 0], [s.rakeCapBB, rakeCapBB || 0])) return {}
-    return { changed: 'This calculation counted ' + (paid ? 'other prizes' : 'another rake') + ' than the hand has now. Calculate it again to see the difference.' }
+    if (paid ? same([s.prizes, prizes ?? null], [s.others, prizes ? others ?? null : null]) : same([s.rakePercent, rakePercent || 0], [s.rakeCapBB, rakeCapBB || 0])) return null
+    return 'This calculation counted ' + (paid ? 'other prizes' : 'another rake') + ' than the hand has now. Calculate it again to see the difference.'
   }
   const versionOf = (x = '5.41', list = questions.VERSIONS) => list.includes(x) ? x : no('no-version', 'Choose one of these versions of the solver: ' + list.join(', ') + '.')
   /** Ways of playing or ranges for the other players: { seat: word or text }. */

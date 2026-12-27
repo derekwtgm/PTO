@@ -155,6 +155,13 @@ test('a review: the largest mistake of the hero is found by its word, its size a
   lib.hands.change(id, { hero: 0 }); assert.deepEqual([line().loss, mark()], [null, 'review:none'], 'the review was about the other seat'); lib.hands.change(id, { review: null }); assert.equal(lib.hands.get(id).review, null)
 })
 
+test('a review by an earlier build of the solver says so to the page; what is stored stays as it is', () => {
+  const lib = open({ solver: { status: () => ({ build: now }) } }), id = lib.hands.put(hand({ seats: 2, hero: 'BB', cards: { BB: '7c7d' }, play: 'BTN/SB r250, BB f' })), review = (x) => { lib.hands.change(id, { review: { version: '5.41', build: 'old', decisions: [], ...x } }); return lib.ask('GET /api/library/hand', 'id=' + id).review }, words = 'An earlier build of solver 5.41 made this review. "Review again" asks the one in this program.'; let now = 'new'
+  assert.deepEqual(review({}).notes, [words]); assert.deepEqual(review({ notes: ['Another sentence.'] }).notes, ['Another sentence.', words]); assert.deepEqual(lib.hands.get(id).review.notes, ['Another sentence.'], 'nothing is written into the review itself'); assert.match(words, SENTENCE)
+  for (const x of [{ build: 'new' }, { build: undefined }, { version: '5.40' }]) assert.equal(review(x).notes, undefined, JSON.stringify(x)); now = undefined; assert.equal(review({}).notes, undefined, 'the build of this program is not known yet')
+  lib.hands.change(id, { review: null }); assert.equal(lib.ask('GET /api/library/hand', 'id=' + id).review, null)
+})
+
 test('every filter and every order, against looking at the hands one by one', async () => {
   const { h, sessions } = await history(40), lib = open({ history: h }), luck = new Luck(12), words = ['River', 'bluff', 'look again', 'Turn'], all = []
   for (const { id: session, hands } of sessions) for (const { hand } of hands) {

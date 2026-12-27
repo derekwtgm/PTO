@@ -35,8 +35,11 @@ IF YOU HAVE THE FILES THAT WERE SENT ON 26 DECEMBER
 ===================================================
 
 Those files have the same names, but mistakes in the solver. Please delete them
-and use these. If you have installed the first ones, just run this Setup: it
-replaces the program. Your settings, games, history and study library stay.
+and use these. If you have installed the first ones, close the program and run
+this Setup: it replaces the program. It says that version 0.37.0 is already on
+this PC. Click Install all the same. If you have extracted the first ZIP, close
+the program, delete its folder and extract the new ZIP. Your settings, games,
+history and study library stay.
 
 To see which one you have, open the page Help. Under "Open the manual" it names
 the build. If it says 69eb0fed69a380c3, you still have the first one.
@@ -146,7 +149,7 @@ EightMax in your Documents.
 HELP
 ====
 
-- "User Manual.pdf", in the same folder as this text, explains everything with
-  pictures.
+- The User Manual explains everything with pictures. It is the PDF file in the
+  same folder as this text. "Open the manual" on the page Help opens it, too.
 - The page "Check & repair" says what is wrong and what you can do.
 - If you ask someone for help, send the files that "Open log folder" shows.
