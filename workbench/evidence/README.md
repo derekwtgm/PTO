@@ -28,7 +28,7 @@ all that were known then. Both were tested, but never sent. Everything here belo
 | `native/defender` | Microsoft Defender looks through Setup, ZIP and the unpacked program | Windows itself |
 | `native/long-1`, `native/long-2` ... | The long run with ten tables. When one computer was not enough, the next one went on; the last folder has the whole run | Windows itself |
 | `native/guarded` | Ten tables for one hour with the real-time protection of Microsoft Defender switched on. It was off in the four hours. `machine.json` has the settings that were found | Windows itself |
-| `native/same-answers` | 1,163 questions to solver 5.41 (decisions, charts, finished hands) that the program for Linux had answered: is every number of the answers the same? The questions with the answers are in the source, `tests/solver/fixtures/same-answers.json.gz` | Windows itself |
+| `native/same-answers` | 1,163 questions to solver 5.41 (decisions, charts, finished hands) that the program for Linux had answered: is every entry of the answers (numbers, words, yes or no) the same? The questions with the answers are in the source, `tests/solver/fixtures/same-answers.json.gz` | Windows itself |
 | `first-files/long-1`, `second-files/long-1`, `third-files/long-1` ... | The long run with the earlier sets of files. The tables are the same in all sets; besides the solver, only the study library, the judgement of plays and some texts were changed | Windows itself |
 | `solver.txt` | Solver 5.41: rules, prize money, small games with known solutions, clear situations, how it notices the habits of others; solver 5.40 and 5.39 unchanged | Linux, real solver |
 | `validation.json`, `validation.txt` | The mathematical checks. The validation report explains each of them | Linux |
