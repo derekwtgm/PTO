@@ -3,14 +3,18 @@
 The app reuses two finished parts:
 
 - eight rule modules in `app/engine`, from release 0.37.0 Milestone 6.6, without any change
-- the way of deciding of the solver EightMax 5.39. It is now a mode of the new solver program 5.40 ("The old way, 5.39")
+- the way of deciding of the solver EightMax 5.39. It is a mode of the solver program of 5.41 ("The old way, 5.39")
 
 This folder shows that the modules are the released files, that the tests written for them still pass, and how the released
 program of 5.39 behaves. The new parts of the app have tests of their own and are not covered here.
 
-**Where it ran:** the complete run on Linux is in this folder. A second, shorter run is in `../regression-windows`: there the
-Windows programs ran under Wine 9, which runs Windows programs on Linux. **Nothing here ran on a real Windows PC.** Where a
-result from real Windows is quoted, an earlier release recorded it.
+**Where it ran:** on Linux, on 26 December 2026. The parts marked "Wine" used the Windows programs under Wine 9, which runs
+Windows programs on Linux. **Nothing in this folder ran on a real Windows PC.** Where a result from real Windows is quoted, an
+earlier release recorded it.
+
+**These tests do not ask for the new solver 5.41.** They were run while the first files of milestone 6.14 were still being
+tested. When the solver was corrected and the files were made again, nothing that is tested here changed: not the eight
+modules, not the old tests, not the programs of 5.39.
 
 ## Result
 
@@ -18,11 +22,11 @@ result from real Windows is quoted, an earlier release recorded it.
 | --- | --- | --- | --- |
 | Are the eight modules the released files? | SHA-256 of each file in the app and in the 6.6 release, before and after the tests | Linux | 8 of 8 identical |
 | Do the old tests still pass? | The complete test suite of the 6.6 release, unchanged: 243 files, 2,154 tests | Linux | With the modules of 6.6: 1,975 passed, 0 failed, 179 skipped. With the modules of the app: every single test ended the same way |
-| Also with the Node.js that the app brings along? | 49 quick test files that name one of the modules and run it | Wine | 391 tests: 368 passed, 0 failed, 23 skipped |
+| Also with the Node.js that the app brings along? | 77 of these files: all that name one of the modules and run it | Wine | 686 tests: 656 passed, 0 failed, 30 skipped |
 | Are complete tournaments played the same way? | 2,000 tournaments, 41,144 hands, with an independent rule check of every hand | Linux and Wine | 0 problems. All totals are equal, also to those the release published |
 | Does the released solver 5.39 pass its own validation? | `check-icm.py`, `check-pots.cpp` and `benchmark.cjs` from `validation/5.39` | Linux build on Linux, Windows build under Wine | All passed |
 | Do both builds of 5.39 give the same answers? | Everything the validation prints, and 400 decisions from played hands | Linux build on Linux, Windows build under Wine | Every number is exactly equal |
-| Does the new program answer the same in the old way? | 120 of these decisions, asked of the program of 5.40 (`tests/solver/old-way.test.js`, recorded in `../solver.txt`) | Linux | Every number is exactly equal |
+| Does the new program answer the same in the old way? | 120 of these decisions, asked of the program of 5.41 (`tests/solver/old-way.test.js`, recorded in `../solver.txt`) | Linux | Every number is exactly equal |
 | Do the tests of the 6.10 preview still pass? | The five that need neither the old desktop program nor its recordings | Linux and Wine | All passed |
 | Would the old tests notice a wrong rule? | Ten wrong rules, put into a copy of the modules one at a time | Linux | 10 of 10 noticed |
 
@@ -31,12 +35,9 @@ reason.
 
 On a busy computer a part of such a long run can be disturbed. Whatever does not end well is run again. Nothing is hidden:
 `TABLES.md` lists every such case under "Run again" with all results, and the output of the earlier tries stays in the files
-with `.first` and `.second` in their names. More than five cases would count as a failure of the whole run. In the complete run
-this happened three times, in the run with Wine never.
-
-Two earlier tries of the run with Wine failed: in the first, the test had no path to the browser; in the second, Wine 9
-crashed because the variable `TMPDIR` was set. Both were faults of the test setup. They were corrected, and the run was
-repeated from the start.
+with `.first` and `.second` in their names. More than five cases would count as a failure of the whole run. This time it
+happened twice, both times under Wine: one test about shared memory did not pass at first and then passed, and Wine lost the
+connection to the program at 1 of 400 decisions, which was then answered correctly.
 
 ## The old tests
 
@@ -51,6 +52,7 @@ busy with other work at the same time.
 | Recorded by the release, on Linux | 2,154 | 2,008 | 0 | 146 |
 | This run, on Linux, with the modules of 6.6 | 2,154 | 1,975 | 0 | 179 |
 | This run, on Linux, with the modules of the app | 2,154 | 1,975 | 0 | 179 |
+| This run, under Wine, with the modules of the app: the 77 test files that name one of them and run it | 686 | 656 | 0 | 30 |
 
 More tests were skipped here than in the release's own Linux run, because that run also had Linux builds of the older
 solvers 5.36 and 5.37.

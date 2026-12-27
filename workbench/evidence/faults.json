@@ -1,7 +1,7 @@
 {
  "test": "deliberate faults in the core",
- "noticed": 115,
- "of": 115,
+ "noticed": 192,
+ "of": 192,
  "results": [
   {
    "number": 0,
@@ -9,7 +9,7 @@
    "rule": "if (!this.#issued.has(ticket)) no(",
    "brokenTo": "if (false) no(",
    "outcome": "noticed",
-   "by": "a ticket allows one action, and a refused one changes nothing (5.40)"
+   "by": "a ticket allows one action, and a refused one changes nothing (5.41)"
   },
   {
    "number": 1,
@@ -17,7 +17,7 @@
    "rule": "if (this.#spent.has(ticket)) no(",
    "brokenTo": "if (false) no(",
    "outcome": "noticed",
-   "by": "a ticket allows one action, and a refused one changes nothing (5.40)"
+   "by": "a ticket allows one action, and a refused one changes nothing (5.41)"
   },
   {
    "number": 2,
@@ -25,7 +25,7 @@
    "rule": "if (ticket !== this.#open) no(",
    "brokenTo": "if (false) no(",
    "outcome": "noticed",
-   "by": "a ticket allows one action, and a refused one changes nothing (5.40)"
+   "by": "a ticket allows one action, and a refused one changes nothing (5.41)"
   },
   {
    "number": 3,
@@ -33,7 +33,7 @@
    "rule": "if (ticket.by !== by) no(",
    "brokenTo": "if (false) no(",
    "outcome": "noticed",
-   "by": "a ticket allows one action, and a refused one changes nothing (5.40)"
+   "by": "a ticket allows one action, and a refused one changes nothing (5.41)"
   },
   {
    "number": 4,
@@ -41,7 +41,7 @@
    "rule": "if (!(now <= ticket.expires)) no(",
    "brokenTo": "if (false) no(",
    "outcome": "noticed",
-   "by": "a ticket allows one action, and a refused one changes nothing (5.40)"
+   "by": "a ticket allows one action, and a refused one changes nothing (5.41)"
   },
   {
    "number": 5,
@@ -49,7 +49,7 @@
    "rule": "if (t.actor !== ticket.seat) no(",
    "brokenTo": "if (false) no(",
    "outcome": "noticed",
-   "by": "a ticket is worthless as soon as the table has changed (5.40)"
+   "by": "a ticket is worthless as soon as the table has changed (5.41)"
   },
   {
    "number": 6,
@@ -65,12 +65,12 @@
    "rule": "t.revision !== ticket.revision ||",
    "brokenTo": "",
    "outcome": "noticed",
-   "by": "a ticket is worthless as soon as the table has changed (5.40)"
+   "by": "a ticket is worthless as soon as the table has changed (5.41)"
   },
   {
    "number": 8,
    "file": "table.js",
-   "rule": "|| this.question(ticket.id, { old: ticket.old }).wire !== ticket.wire) no('stale'",
+   "rule": "|| this.question(q.id, q).wire !== ticket.wire) no('stale'",
    "brokenTo": ") no('stale'",
    "outcome": "noticed",
    "by": "a ticket is worthless as soon as the table has changed (5.39)"
@@ -81,7 +81,7 @@
    "rule": "expires: mine ? Infinity : turnStarted + LIMIT_MS",
    "brokenTo": "expires: mine ? Infinity : turnStarted + 2 * LIMIT_MS",
    "outcome": "noticed",
-   "by": "a ticket allows one action, and a refused one changes nothing (5.40)"
+   "by": "a ticket allows one action, and a refused one changes nothing (5.41)"
   },
   {
    "number": 10,
@@ -246,8 +246,8 @@
   {
    "number": 30,
    "file": "table.js",
-   "rule": "(p.stack > 0 && this.config.refill !== 'always')",
-   "brokenTo": "(p.stack > 0)",
+   "rule": "p.stack > 0 && this.config.refill !== 'always' ? p.stack",
+   "brokenTo": "p.stack > 0 ? p.stack",
    "outcome": "noticed",
    "by": "the cash book agrees: {\"seats\":5,\"stacks\":[5,10.5,20,40,7.77],\"refill\":\"always\",\"rake\":5,\"rakeCap\":0.5,\"straddle\":true}"
   },
@@ -289,7 +289,7 @@
    "rule": "t.bankroll = x.stacks.reduce((a, b) => a + b, 0); t.rng.state = x.rng",
    "brokenTo": "t.bankroll = x.stacks.reduce((a, b) => a + b, 0)",
    "outcome": "noticed",
-   "by": "a game that is stopped and continued again and again is the game that never stopped: {\"mode\":\"cash\",\"seats\":5,\"straddle\":true,\"rake\":5,\"rakeCap\":1,\"stackBB\":20,\"refill\":\"always\",\"tables\":1}"
+   "by": "a game that is stopped and continued again and again is the game that never stopped: {\"mode\":\"cash\",\"seats\":5,\"straddle\":true,\"rake\":5,\"rakeCap\":1,\"stackBB\":20,\"refill\":\"always\",\"players\":[\"solver\",\"wild\",\"5.40\",\"calls\",\"5.39\"],\"adapt\":\"quick\",\"tables\":3}"
   },
   {
    "number": 36,
@@ -305,7 +305,7 @@
    "rule": "this.handNo = saved.handNo;",
    "brokenTo": "",
    "outcome": "noticed",
-   "by": "a game that is stopped and continued again and again is the game that never stopped: {\"mode\":\"tournament\",\"blinds\":\"turbo\",\"levelHands\":5,\"payouts\":\"top3\",\"stackBB\":30,\"tables\":1}"
+   "by": "more chips than any solver can calculate with: everybody starts again with the chips of the beginning"
   },
   {
    "number": 38,
@@ -321,7 +321,7 @@
    "rule": "d.street !== 'preflop' && (d.canCheck",
    "brokenTo": "(d.canCheck",
    "outcome": "noticed",
-   "by": "the table download tells the user's own decisions from those of the solver, and leaves empty what does not exist"
+   "by": "the table download opens correctly in a spreadsheet"
   },
   {
    "number": 40,
@@ -337,7 +337,7 @@
    "rule": "if (reply.build !== build)",
    "brokenTo": "if (false)",
    "outcome": "noticed",
-   "by": "every kind of unusable answer of the old way is refused with the right reason"
+   "by": "every kind of unusable answer of 5.39 is refused with the right reason"
   },
   {
    "number": 42,
@@ -345,7 +345,7 @@
    "rule": "if (reply.id !== id)",
    "brokenTo": "if (false)",
    "outcome": "noticed",
-   "by": "every kind of unusable answer of the old way is refused with the right reason"
+   "by": "every kind of unusable answer of 5.39 is refused with the right reason"
   },
   {
    "number": 43,
@@ -398,10 +398,10 @@
   {
    "number": 49,
    "file": "decision.js",
-   "rule": "c.rows[seat][3] || seat === c.seat ? permille !== -1 :",
-   "brokenTo": "false ? permille !== -1 :",
+   "rule": "if (nobody || c.rows[seat][3] || seat === c.seat ? x !== -1 : !permille(x))",
+   "brokenTo": "if (!permille(x) && x !== -1)",
    "outcome": "noticed",
-   "by": "prizes are passed on and must be used, in both ways of deciding"
+   "by": "every kind of unusable answer of 5.40 is refused with the right reason"
   },
   {
    "number": 50,
@@ -409,7 +409,7 @@
    "rule": "if (!supported)",
    "brokenTo": "if (false)",
    "outcome": "noticed",
-   "by": "every kind of unusable answer of the old way is refused with the right reason"
+   "by": "every kind of unusable answer of 5.39 is refused with the right reason"
   },
   {
    "number": 51,
@@ -417,7 +417,7 @@
    "rule": "if (why) refuse(",
    "brokenTo": "if (false) refuse(",
    "outcome": "noticed",
-   "by": "every kind of unusable answer of the old way is refused with the right reason"
+   "by": "every kind of unusable answer of 5.39 is refused with the right reason"
   },
   {
    "number": 52,
@@ -425,7 +425,7 @@
    "rule": "if (seen.has(key)) bad(",
    "brokenTo": "if (false) bad(",
    "outcome": "noticed",
-   "by": "every kind of unusable answer of the old way is refused with the right reason"
+   "by": "every kind of unusable answer of 5.39 is refused with the right reason"
   },
   {
    "number": 53,
@@ -433,7 +433,7 @@
    "rule": "if (!chosen) refuse(",
    "brokenTo": "if (false) refuse(",
    "outcome": "noticed",
-   "by": "every kind of unusable answer of the old way is refused with the right reason"
+   "by": "every kind of unusable answer of 5.39 is refused with the right reason"
   },
   {
    "number": 54,
@@ -441,7 +441,7 @@
    "rule": "if (reply.choices.some((x) => x.value > chosen.value + 1e-9))",
    "brokenTo": "if (false)",
    "outcome": "noticed",
-   "by": "every kind of unusable answer of the old way is refused with the right reason"
+   "by": "every kind of unusable answer of 5.39 is refused with the right reason"
   },
   {
    "number": 55,
@@ -465,7 +465,7 @@
    "rule": "if (reply.utility !== (prizes[0] > 0 ? 'ICM' : 'chips'))",
    "brokenTo": "if (false)",
    "outcome": "noticed",
-   "by": "every kind of unusable answer of the old way is refused with the right reason"
+   "by": "every kind of unusable answer of 5.39 is refused with the right reason"
   },
   {
    "number": 58,
@@ -473,7 +473,7 @@
    "rule": "hero: t.players[t.actor].cards.slice()",
    "brokenTo": "hero: t.players[(t.actor + 1) % t.players.length].cards.slice()",
    "outcome": "noticed",
-   "by": "the old way of deciding gets exactly the questions 6.10 asked"
+   "by": "5.39 gets exactly the questions 6.10 asked"
   },
   {
    "number": 59,
@@ -481,21 +481,21 @@
    "rule": "exact = c.board.length === 5 && live === 2",
    "brokenTo": "exact = false",
    "outcome": "noticed",
-   "by": "the old way: the river between two players must be counted completely"
+   "by": "5.39: the river between two players must be counted completely"
   },
   {
    "number": 60,
    "file": "decision.js",
-   "rule": "close: (reply.mode === '5.40' ? reply.close : reply.extended) === true",
-   "brokenTo": "close: false",
+   "rule": "decided(reply, c, chosen, reply.close)",
+   "brokenTo": "decided(reply, c, chosen, false)",
    "outcome": "noticed",
    "by": "a good answer of 5.40 is accepted and described completely"
   },
   {
    "number": 61,
    "file": "decision.js",
-   "rule": "close: (reply.mode === '5.40' ? reply.close : reply.extended) === true",
-   "brokenTo": "close: reply.extended === true",
+   "rule": "decided(reply, c, chosen, reply.close)",
+   "brokenTo": "decided(reply, c, chosen, reply.extended)",
    "outcome": "noticed",
    "by": "a good answer of 5.40 is accepted and described completely"
   },
@@ -566,7 +566,7 @@
   {
    "number": 70,
    "file": "session.js",
-   "rule": "if (code === 'missing' || code === 'blocked' || code === 'not-ready') return",
+   "rule": "if (GONE.includes(code)) return",
    "brokenTo": "if (false) return",
    "outcome": "noticed",
    "by": "a missing solver pauses everything and nothing can start or go on without it"
@@ -593,7 +593,7 @@
    "rule": "t.renew ||= renew",
    "brokenTo": "t.renew ||= false",
    "outcome": "noticed",
-   "by": "a table that disagrees with the rules is held and starts again with new cards"
+   "by": "a decision that never comes leaves nothing for the next one: a new hand after an error, a saved game"
   },
   {
    "number": 74,
@@ -601,7 +601,7 @@
    "rule": "for (const t of run.tables) if (t.held) this.#unhold(t)",
    "brokenTo": "",
    "outcome": "noticed",
-   "by": "unusable answers hold the table; if every table is held, play pauses; Resume tries them all again"
+   "by": "an answer that is not good enough after less was calculated: the next try calculates more, so the table never waits for ever"
   },
   {
    "number": 75,
@@ -617,7 +617,7 @@
    "rule": "else if (run.since !== null) { run.playedMs += now - run.since; run.since = null }",
    "brokenTo": "",
    "outcome": "noticed",
-   "by": "typical and slow decision times are those of the whole session, not of its last minute"
+   "by": "holding a table by hand, speed changes, playing time"
   },
   {
    "number": 77,
@@ -653,14 +653,182 @@
   },
   {
    "number": 81,
+   "file": "table.js",
+   "rule": "ms: before.ms + lastMs, waitMs",
+   "brokenTo": "ms: lastMs, waitMs",
+   "outcome": "noticed",
+   "by": "a table whose solver is too slow is tried three times and then waits, the others go on"
+  },
+  {
+   "number": 82,
+   "file": "table.js",
+   "rule": "tries: before.tries + 1, lastMs, ...(less",
+   "brokenTo": "tries: before.tries + 1, lastMs: before.ms + lastMs, ...(less",
+   "outcome": "noticed",
+   "by": "a table whose solver is too slow is tried three times and then waits, the others go on"
+  },
+  {
+   "number": 83,
+   "file": "session.js",
+   "rule": "t.failures++; t.wait.tries++",
+   "brokenTo": "t.failures++",
+   "outcome": "noticed",
+   "by": "a table whose solver is too slow is tried three times and then waits, the others go on"
+  },
+  {
+   "number": 84,
+   "file": "session.js",
+   "rule": "const now = this.#now(); for (const t of this.#run.tables) this.#count(t, now)",
+   "brokenTo": "",
+   "outcome": "noticed",
+   "by": "while play stands still, the clock of a decision stands still too: pause, a lost solver, a table on hold"
+  },
+  {
+   "number": 85,
+   "file": "session.js",
+   "rule": "this.#count(t, this.#now()); t.held = { code",
+   "brokenTo": "t.held = { code",
+   "outcome": "noticed",
+   "by": "while play stands still, the clock of a decision stands still too: pause, a lost solver, a table on hold"
+  },
+  {
+   "number": 86,
+   "file": "session.js",
+   "rule": "w.ms += now - w.since - asleep; w.since = null",
+   "brokenTo": "w.ms += now - w.since; w.since = null",
+   "outcome": "noticed",
+   "by": "the time in which the PC was asleep belongs to no decision, and the history says so; a PC that is only busy has no such excuse"
+  },
+  {
+   "number": 87,
+   "file": "session.js",
+   "rule": "w.ms += now - w.since - asleep; w.since = null",
+   "brokenTo": "w.since = null",
+   "outcome": "noticed",
+   "by": "a table whose solver is too slow is tried three times and then waits, the others go on"
+  },
+  {
+   "number": 88,
+   "file": "session.js",
+   "rule": "t.failures = 0; t.wait = null;",
+   "brokenTo": "t.failures = 0;",
+   "outcome": "noticed",
+   "by": "a table whose solver is too slow is tried three times and then waits, the others go on"
+  },
+  {
+   "number": 89,
+   "file": "session.js",
+   "rule": "Object.assign(t, { wait: null, kept: []",
+   "brokenTo": "Object.assign(t, { kept: []",
+   "outcome": "noticed",
+   "by": "a table whose solver is too slow is tried three times and then waits, the others go on"
+  },
+  {
+   "number": 90,
+   "file": "session.js",
+   "rule": "over: timing.over, late: totals.late, lighter, limit",
+   "brokenTo": "over: totals.late, late: totals.late, lighter, limit",
+   "outcome": "noticed",
+   "by": "the time of a decision runs from the first question to the action, through all tries"
+  },
+  {
+   "number": 91,
+   "file": "session.js",
+   "rule": "if (left > short) return this.#long[left - short - 1]",
+   "brokenTo": "if (left > short) return LIMIT_MS",
+   "outcome": "noticed",
+   "by": "typical and slow decision times are those of the whole session, not of its last minute"
+  },
+  {
+   "number": 92,
+   "file": "session.js",
+   "rule": "wait.less ?? this.#pace.less(g.solves)",
+   "brokenTo": "wait.less ?? 0",
+   "outcome": "noticed",
+   "by": "at the tables: when only rivers between two players are too heavy, nothing else is calculated with less, at no table and in no later game"
+  },
+  {
+   "number": 93,
+   "file": "session.js",
+   "rule": "less = wait.less ?? this.#pace.less(g.solves)",
+   "brokenTo": "less = this.#pace.less(g.solves)",
+   "outcome": "noticed",
+   "by": "an answer that is not good enough after less was calculated: the next try calculates more, so the table never waits for ever"
+  },
+  {
+   "number": 94,
+   "file": "pace.js",
+   "rule": "if (code === 'unsupported') return Math.max(0, less - 1)",
+   "brokenTo": "",
+   "outcome": "noticed",
+   "by": "an answer that is not good enough after less was calculated: the next try calculates more, so the table never waits for ever"
+  },
+  {
+   "number": 95,
+   "file": "session.js",
+   "rule": "this.#pace.next(t.game.solves, t.wait.less, code)",
+   "brokenTo": "this.#pace.next(false, t.wait.less, code)",
+   "outcome": "noticed",
+   "by": "at the tables: when only rivers between two players are too heavy, nothing else is calculated with less, at no table and in no later game"
+  },
+  {
+   "number": 96,
+   "file": "session.js",
+   "rule": "{ less: this.#pace.view() }",
+   "brokenTo": "{}",
+   "outcome": "noticed",
+   "by": "at the tables: when only rivers between two players are too heavy, nothing else is calculated with less, at no table and in no later game"
+  },
+  {
+   "number": 97,
+   "file": "pace.js",
+   "rule": "p.calm = 0; if (p.less) { p.less--; p.tried = true }",
+   "brokenTo": "p.calm = 0; if (false) { p.less--; p.tried = true }",
+   "outcome": "noticed",
+   "by": "the rule: one step less after a late answer, one step more again after 1,000 decisions in time, twice as long when that was too early, half as long when it went well"
+  },
+  {
+   "number": 98,
+   "file": "pace.js",
+   "rule": "if (p.tried) p.after = Math.min(this.#most[1], 2 * p.after)",
+   "brokenTo": "",
+   "outcome": "noticed",
+   "by": "the rule: one step less after a late answer, one step more again after 1,000 decisions in time, twice as long when that was too early, half as long when it went well"
+  },
+  {
+   "number": 99,
+   "file": "pace.js",
+   "rule": "if (less < p.less) return",
+   "brokenTo": "",
+   "outcome": "noticed",
+   "by": "the rule: rivers between two players have a pace of their own, and tables that are late at the same moment count once"
+  },
+  {
+   "number": 100,
+   "file": "session.js",
+   "rule": "if (d.less) run.lighter++;",
+   "brokenTo": "",
+   "outcome": "noticed",
+   "by": "the time of a decision runs from the first question to the action, through all tries"
+  },
+  {
+   "number": 101,
+   "file": "table.js",
+   "rule": "...(less ? { less } : {})",
+   "brokenTo": "",
+   "outcome": "noticed",
+   "by": "a table whose solver is too slow is tried three times and then waits, the others go on"
+  },
+  {
+   "number": 102,
    "file": "session.js",
    "rule": "if (hand !== g.handNo || revision !== g.t.revision) throw",
    "brokenTo": "if (false) throw",
    "outcome": "noticed",
-   "by": "one action is carried out once, whatever is pressed twice"
+   "by": "a table whose solver is too slow is tried three times and then waits, the others go on"
   },
   {
-   "number": 82,
+   "number": 103,
    "file": "session.js",
    "rule": "if (!t.yours || !g.yours) throw",
    "brokenTo": "if (false) throw",
@@ -668,7 +836,7 @@
    "by": "the page cannot know the cards of the others: {\"mode\":\"practice\",\"seats\":8}"
   },
   {
-   "number": 83,
+   "number": 104,
    "file": "session.js",
    "rule": "if (run.config.you) t.kept.push([entry, d]); else",
    "brokenTo": "",
@@ -676,7 +844,7 @@
    "by": "the page cannot know the cards of the others: {\"mode\":\"practice\",\"seats\":8}"
   },
   {
-   "number": 84,
+   "number": 105,
    "file": "session.js",
    "rule": "for (const t of run.tables) t.finish?.()",
    "brokenTo": "",
@@ -684,15 +852,15 @@
    "by": "whatever ends the waiting for a review: every record is written once, the decisions before their hand"
   },
   {
-   "number": 85,
+   "number": 106,
    "file": "session.js",
    "rule": "loss = Math.max(0, best.value - yours.value)",
    "brokenTo": "loss = 0",
    "outcome": "noticed",
-   "by": "the review: every decision of the user with its values, the best choice and the loss"
+   "by": "what the solver often does itself counts as a loss only when the loss is clear and more than a small mistake"
   },
   {
-   "number": 86,
+   "number": 107,
    "file": "session.js",
    "rule": "if (config.you) { run.passed = true; this.#state = 'running' } else",
    "brokenTo": "",
@@ -700,7 +868,7 @@
    "by": "the page cannot know the cards of the others: {\"mode\":\"practice\",\"seats\":8}"
   },
   {
-   "number": 87,
+   "number": 108,
    "file": "session.js",
    "rule": "hands: run.handsBefore + run.totals.hands",
    "brokenTo": "hands: run.totals.hands",
@@ -708,7 +876,7 @@
    "by": "a game that is stopped and continued again and again is the game that never stopped: {\"mode\":\"tournament\",\"blinds\":\"turbo\",\"levelHands\":5,\"payouts\":\"top3\",\"stackBB\":30,\"tables\":1}"
   },
   {
-   "number": 88,
+   "number": 109,
    "file": "solver.js",
    "rule": "if (!job.child || job.reaper ||",
    "brokenTo": "if (!job.child ||",
@@ -716,7 +884,7 @@
    "by": "a process that refuses to be ended is asked once, whatever happens to its question"
   },
   {
-   "number": 89,
+   "number": 110,
    "file": "solver.js",
    "rule": "if (!job.test) job.fail",
    "brokenTo": "job.fail",
@@ -724,7 +892,7 @@
    "by": "an emergency stop during the start-up test does not make the solver unusable"
   },
   {
-   "number": 90,
+   "number": 111,
    "file": "solver.js",
    "rule": "job.child.kill('SIGKILL')",
    "brokenTo": "job.child.kill()",
@@ -732,47 +900,47 @@
    "by": "a program that hangs is ended at the deadline, also when it ignores polite requests"
   },
   {
-   "number": 91,
+   "number": 112,
    "file": "solver.js",
-   "rule": "this.#active.size < this.slots",
+   "rule": "active.size < this.#room(lane)",
    "brokenTo": "true",
    "outcome": "noticed",
    "by": "never more processes than slots, in the order of asking; waiting time is measured"
   },
   {
-   "number": 92,
+   "number": 113,
    "file": "solver.js",
-   "rule": "if (out.length > MAX_REPLY) job.fail",
+   "rule": "if (out.length > job.most) job.fail",
    "brokenTo": "if (false) job.fail",
    "outcome": "noticed",
    "by": "every way to fail has its own reason and leaves no process"
   },
   {
-   "number": 93,
+   "number": 114,
    "file": "solver.js",
-   "rule": "Math.abs(tie.value('call') - 40) < 1e-9",
+   "rule": "Math.abs(value('call') - 40) < 1e-9",
    "brokenTo": "true",
    "outcome": "noticed",
-   "by": "the start-up test finds every kind of wrong answer to its three known questions"
+   "by": "the start-up test finds every kind of wrong answer to its five known questions"
   },
   {
-   "number": 94,
+   "number": 115,
    "file": "solver.js",
-   "rule": "Math.abs(old.continueEV - 40) < 1e-9",
+   "rule": "Math.abs(x.continueEV - 40) < 1e-9",
    "brokenTo": "true",
    "outcome": "noticed",
-   "by": "the start-up test finds every kind of wrong answer to its three known questions"
+   "by": "the start-up test finds every kind of wrong answer to its five known questions"
   },
   {
-   "number": 95,
+   "number": 116,
    "file": "solver.js",
-   "rule": "open.learned === true",
-   "brokenTo": "true",
+   "rule": "x.samples >= 4096 && x.learned === true",
+   "brokenTo": "x.samples >= 4096",
    "outcome": "noticed",
-   "by": "the start-up test finds every kind of wrong answer to its three known questions"
+   "by": "the start-up test finds every kind of wrong answer to its five known questions"
   },
   {
-   "number": 96,
+   "number": 117,
    "file": "solver.js",
    "rule": "!== sha256) return no(",
    "brokenTo": "=== 'x') return no(",
@@ -780,7 +948,7 @@
    "by": "a missing, blocked, changed or wrong program is recognised and explained"
   },
   {
-   "number": 97,
+   "number": 118,
    "file": "solver.js",
    "rule": "else if (code !== 0) job.fail",
    "brokenTo": "else if (false) job.fail",
@@ -788,15 +956,439 @@
    "by": "every way to fail has its own reason and leaves no process"
   },
   {
-   "number": 98,
+   "number": 119,
    "file": "solver.js",
-   "rule": "else if (code === 4 && !job.old) {",
+   "rule": "else if (code === 4) {",
    "brokenTo": "else if (false) {",
    "outcome": "noticed",
    "by": "a program that does not find what it has learned makes the solver \"missing\" until it is repaired"
   },
   {
-   "number": 99,
+   "number": 120,
+   "file": "decision.js",
+   "rule": "if (reply.mode !== '5.41' || reply.roll !== luck.roll)",
+   "brokenTo": "if (false)",
+   "outcome": "noticed",
+   "by": "every kind of unusable answer of 5.41 is refused with the right reason"
+  },
+  {
+   "number": 121,
+   "file": "decision.js",
+   "rule": "if (!fits || (method !== 'solved' && gap !== 0)",
+   "brokenTo": "if ((method !== 'solved' && gap !== 0)",
+   "outcome": "noticed",
+   "by": "every kind of unusable answer of 5.41 is refused with the right reason"
+  },
+  {
+   "number": 122,
+   "file": "decision.js",
+   "rule": "method === 'solved' ? two && c.board.length === 5 &&",
+   "brokenTo": "method === 'solved' ?",
+   "outcome": "noticed",
+   "by": "every kind of unusable answer of 5.41 is refused with the right reason"
+  },
+  {
+   "number": 123,
+   "file": "decision.js",
+   "rule": "reply.samples <= MOST_SAMPLES[effort]",
+   "brokenTo": "true",
+   "outcome": "noticed",
+   "by": "every kind of unusable answer of 5.41 is refused with the right reason"
+  },
+  {
+   "number": 124,
+   "file": "decision.js",
+   "rule": "trust && !style && seen[seat] && assumed.some((x) => x.seat === seat)",
+   "brokenTo": "true",
+   "outcome": "noticed",
+   "by": "every kind of unusable answer of 5.41 is refused with the right reason"
+  },
+  {
+   "number": 125,
+   "file": "decision.js",
+   "rule": "if (won ? !(Number.isFinite(reply.risk) && reply.risk > 0.999) : reply.risk !== undefined)",
+   "brokenTo": "if (false)",
+   "outcome": "noticed",
+   "by": "every kind of unusable answer of 5.41 is refused with the right reason"
+  },
+  {
+   "number": 126,
+   "file": "decision.js",
+   "rule": "if (!choices.every((x) => permille(x.learned) && isError(x.se) && (x.noise === undefined || isError(x.noise))))",
+   "brokenTo": "if (false)",
+   "outcome": "noticed",
+   "by": "every kind of unusable answer of 5.41 is refused with the right reason"
+  },
+  {
+   "number": 127,
+   "file": "decision.js",
+   "rule": "&& (x.noise === undefined || isError(x.noise))",
+   "brokenTo": "",
+   "outcome": "noticed",
+   "by": "every kind of unusable answer of 5.41 is refused with the right reason"
+  },
+  {
+   "number": 128,
+   "file": "decision.js",
+   "rule": "return Number.isFinite(a.noise) && Number.isFinite(b.noise) ? Math.hypot(a.noise, b.noise) :",
+   "brokenTo": "return",
+   "outcome": "noticed",
+   "by": "help: the choice the solver takes most often, and all choices, from the same question as at any other seat"
+  },
+  {
+   "number": 129,
+   "file": "decision.js",
+   "rule": "if (a === b || d.method === 'exact') return 0",
+   "brokenTo": "if (a === b) return 0",
+   "outcome": "noticed",
+   "by": "how unsure the difference between two choices is"
+  },
+  {
+   "number": 130,
+   "file": "decision.js",
+   "rule": "if (a === b || d.method === 'exact') return 0",
+   "brokenTo": "if (d.method === 'exact') return 0",
+   "outcome": "noticed",
+   "by": "how unsure the difference between two choices is"
+  },
+  {
+   "number": 131,
+   "file": "session.js",
+   "rule": "SMALL[1] * d.pot) * rate",
+   "brokenTo": "SMALL[1] * d.pot)",
+   "outcome": "noticed",
+   "by": "the review: every decision of the user with its values, the best choice and the loss"
+  },
+  {
+   "number": 132,
+   "file": "session.js",
+   "rule": "const dear = r.method && often &&",
+   "brokenTo": "const dear = r.method &&",
+   "outcome": "noticed",
+   "by": "what the solver often does itself counts as a loss only when the loss is clear and more than a small mistake"
+  },
+  {
+   "number": 133,
+   "file": "session.js",
+   "rule": "loss > 2 * noise && counts > Math.max(",
+   "brokenTo": "counts > Math.max(",
+   "outcome": "noticed",
+   "by": "what the solver often does itself counts as a loss only when the loss is clear and more than a small mistake"
+  },
+  {
+   "number": 134,
+   "file": "decision.js",
+   "rule": "...(d.dear ? { dear: true } : {}) } : {}) }",
+   "brokenTo": "} : {}) }",
+   "outcome": "noticed",
+   "by": "the review: every decision of the user with its values, the best choice and the loss"
+  },
+  {
+   "number": 135,
+   "file": "session.js",
+   "rule": "best: first, loss, ...(r.method ? { noise } : {})",
+   "brokenTo": "best: first, loss",
+   "outcome": "noticed",
+   "by": "the review: every decision of the user with its values, the best choice and the loss"
+  },
+  {
+   "number": 136,
+   "file": "decision.js",
+   "rule": "return amount > 1 ? Math.min(amount, maxRaiseTo, Math.max(minRaiseTo, richest)) : amount",
+   "brokenTo": "return amount",
+   "outcome": "noticed",
+   "by": "a choice to value too: to call or a raise; it changes nothing else, and more than anybody can match is the same bet"
+  },
+  {
+   "number": 137,
+   "file": "decision.js",
+   "rule": "own.filter((x) => x.share >= 250).length > 1",
+   "brokenTo": "false",
+   "outcome": "noticed",
+   "by": "a good answer of 5.41 is accepted and described completely"
+  },
+  {
+   "number": 138,
+   "file": "decision.js",
+   "rule": "x && seat !== own ? [['seen'",
+   "brokenTo": "x ? [['seen'",
+   "outcome": "noticed",
+   "by": "what is known about the others reaches 5.41, and nothing about the player himself; the other versions and the practice opponents are told nothing"
+  },
+  {
+   "number": 139,
+   "file": "decision.js",
+   "rule": "if (!possible(now) || now[0] !== hands * 1000 ||",
+   "brokenTo": "if (!Array.isArray(now) || now[0] !== hands * 1000 ||",
+   "outcome": "noticed",
+   "by": "an answer about the players is checked like every other"
+  },
+  {
+   "number": 140,
+   "file": "decision.js",
+   "rule": "!possible(now) || now[0] !== hands * 1000 ||",
+   "brokenTo": "!possible(now) ||",
+   "outcome": "noticed",
+   "by": "an answer about the players is checked like every other"
+  },
+  {
+   "number": 141,
+   "file": "table.js",
+   "rule": "(possible(x.seen) && count(x.hands)",
+   "brokenTo": "(count(x.hands)",
+   "outcome": "noticed",
+   "by": "a save whose knowledge about the players is damaged is refused"
+  },
+  {
+   "number": 142,
+   "file": "decision.js",
+   "rule": "if (reply.build !== build || reply.id !== id || reply.mode !== 'read541')",
+   "brokenTo": "if (false)",
+   "outcome": "noticed",
+   "by": "an answer about the players is checked like every other"
+  },
+  {
+   "number": 143,
+   "file": "decision.js",
+   "rule": "reply.seats.map((x) => x?.seat).join() !== players.join()",
+   "brokenTo": "false",
+   "outcome": "noticed",
+   "by": "an answer about the players is checked like every other"
+  },
+  {
+   "number": 144,
+   "file": "table.js",
+   "rule": "this.#trust && this.#adjusts() ? {",
+   "brokenTo": "this.#trust ? {",
+   "outcome": "noticed",
+   "by": "nothing is asked where nobody adjusts: other versions, practice opponents, and \"off\""
+  },
+  {
+   "number": 145,
+   "file": "table.js",
+   "rule": "this.habits.hands++; this.habits.unread = null }",
+   "brokenTo": "this.habits.unread = null }",
+   "outcome": "noticed",
+   "by": "after every hand the numbers of its players are read, for every later question"
+  },
+  {
+   "number": 146,
+   "file": "table.js",
+   "rule": "shown: this.result.showdown ? t.players.flatMap((p, seat) => p.folded || !p.cards.length ?",
+   "brokenTo": "shown: true ? t.players.flatMap((p, seat) => !p.cards.length ?",
+   "outcome": "noticed",
+   "by": "<temp>/emw-faults-fahNKA/f146/tests/core/helpers.js"
+  },
+  {
+   "number": 147,
+   "file": "table.js",
+   "rule": "...(this.you !== null && this.habits ? { trust: { ...this.#trust }, seen: this.#seenNow() } : {})",
+   "brokenTo": "",
+   "outcome": "noticed",
+   "by": "the record of a hand tells what was known in it, in a game of the user"
+  },
+  {
+   "number": 148,
+   "file": "table.js",
+   "rule": "trust: { ...this.#trust }, seen: this.#seenNow()",
+   "brokenTo": "seen: this.#seenNow()",
+   "outcome": "noticed",
+   "by": "the record of a hand tells what was known in it, in a game of the user"
+  },
+  {
+   "number": 149,
+   "file": "decision.js",
+   "rule": "![sure, needed].every((x) => Number.isFinite(x) && x >= 0 && x <= 100)",
+   "brokenTo": "false",
+   "outcome": "noticed",
+   "by": "an answer about the players is checked like every other"
+  },
+  {
+   "number": 150,
+   "file": "decision.js",
+   "rule": "lost > (d.method === 'solved' ? 5 : 3) * noise",
+   "brokenTo": "lost > 3 * noise",
+   "outcome": "noticed",
+   "by": "a difference is clear only beyond three times its error, on a solved river beyond five times, and never for a raise that the solver never makes itself"
+  },
+  {
+   "number": 151,
+   "file": "decision.js",
+   "rule": "* noise && !choices.some((x) => x?.rare)",
+   "brokenTo": "* noise",
+   "outcome": "noticed",
+   "by": "a difference is clear only beyond three times its error, on a solved river beyond five times, and never for a raise that the solver never makes itself"
+  },
+  {
+   "number": 152,
+   "file": "decision.js",
+   "rule": "itself(d, own, given) >= SELF ? Math.min(",
+   "brokenTo": "false ? Math.min(",
+   "outcome": "noticed",
+   "by": "what the learned strategy does itself in one of ten cases or more costs a small mistake at most, unless the calculation knows more about the others"
+  },
+  {
+   "number": 153,
+   "file": "decision.js",
+   "rule": "!d.learned || given || d.adapted?.length ? 0 : own.type",
+   "brokenTo": "!d.learned || given ? 0 : own.type",
+   "outcome": "noticed",
+   "by": "what the learned strategy does itself in one of ten cases or more costs a small mistake at most, unless the calculation knows more about the others"
+  },
+  {
+   "number": 154,
+   "file": "decision.js",
+   "rule": "own.type !== 'check' && Number.isFinite(own.learned) && own.share >= MOSTLY ?",
+   "brokenTo": "false ?",
+   "outcome": "noticed",
+   "by": "what the learned strategy does itself in one of ten cases or more costs a small mistake at most, unless the calculation knows more about the others"
+  },
+  {
+   "number": 155,
+   "file": "decision.js",
+   "rule": "x.type === 'raise' && !x.rare ? x.learned || 0 : 0",
+   "brokenTo": "x.type === 'raise' ? x.learned || 0 : 0",
+   "outcome": "noticed",
+   "by": "what the learned strategy does itself in one of ten cases or more costs a small mistake at most, unless the calculation knows more about the others"
+  },
+  {
+   "number": 156,
+   "file": "session.js",
+   "rule": "counts = held(r, yours, loss, { bb: d.bb, pot: d.pot, rate })",
+   "brokenTo": "counts = held(r, yours, loss, { bb: d.bb, pot: d.pot })",
+   "outcome": "noticed",
+   "by": "the review: every decision of the user with its values, the best choice and the loss"
+  },
+  {
+   "number": 157,
+   "file": "table.js",
+   "rule": "if (this.habits && saved.habits !== undefined) this.#remember(saved.habits)",
+   "brokenTo": "",
+   "outcome": "noticed",
+   "by": "a game that is stopped and continued again and again is the game that never stopped: {\"mode\":\"tournament\",\"blinds\":\"turbo\",\"levelHands\":5,\"payouts\":\"top3\",\"stackBB\":30,\"tables\":1}"
+  },
+  {
+   "number": 158,
+   "file": "table.js",
+   "rule": "[2, 'twice the pot']",
+   "brokenTo": "[3, 'twice the pot']",
+   "outcome": "noticed",
+   "by": "the user is offered all ten parts of the pot after the flop"
+  },
+  {
+   "number": 159,
+   "file": "session.js",
+   "rule": "if (t.game.habits?.unread) return this.#getToKnow(run, t)",
+   "brokenTo": "",
+   "outcome": "noticed",
+   "by": "in a session: what cannot be read does not count, is told in one line, and play goes on"
+  },
+  {
+   "number": 160,
+   "file": "session.js",
+   "rule": "if (abort.signal.aborted) return                  // asked again when play goes on",
+   "brokenTo": "",
+   "outcome": "noticed",
+   "by": "in a session: a pause or a hold while a hand is read costs nothing, and the game stays the same"
+  },
+  {
+   "number": 161,
+   "file": "session.js",
+   "rule": "g.unlearned(); this.#history.event(",
+   "brokenTo": "this.#history.event(",
+   "outcome": "noticed",
+   "by": "in a session: what cannot be read does not count, is told in one line, and play goes on"
+  },
+  {
+   "number": 162,
+   "file": "session.js",
+   "rule": "if (!abort.signal.aborted) t.saved = g.save()",
+   "brokenTo": "",
+   "outcome": "noticed",
+   "by": "in a session: what a hand has told is in the saved game at once, and also that it could not be read"
+  },
+  {
+   "number": 163,
+   "file": "versions.js",
+   "rule": "chips > VERSIONS[version].mostChips ? '5.40' : version",
+   "brokenTo": "version",
+   "outcome": "noticed",
+   "by": "more chips than the old way of deciding can calculate with: from then on the new way decides, and the game goes on"
+  },
+  {
+   "number": 164,
+   "file": "versions.js",
+   "rule": "version === '5.39' ? '5.40' : version",
+   "brokenTo": "version",
+   "outcome": "noticed",
+   "by": "5.40 and 5.39 are asked the same questions as in 6.13, to the last number"
+  },
+  {
+   "number": 165,
+   "file": "solver.js",
+   "rule": "this.playing() ? 1 : Math.max(1, Math.floor(this.slots / 2))",
+   "brokenTo": "Math.max(1, Math.floor(this.slots / 2))",
+   "outcome": "noticed",
+   "by": "study work gets half of the slots, and one while tables are playing; it is asked again when play takes its room"
+  },
+  {
+   "number": 166,
+   "file": "solver.js",
+   "rule": "if (lane === 'play') this.#makeRoom();",
+   "brokenTo": "",
+   "outcome": "noticed",
+   "by": "study work gets half of the slots, and one while tables are playing; it is asked again when play takes its room"
+  },
+  {
+   "number": 167,
+   "file": "solver.js",
+   "rule": "for (const { waiting, active } of Object.values(this.#lanes)) for",
+   "brokenTo": "for (const { waiting, active } of [this.#lanes.play]) for",
+   "outcome": "noticed",
+   "by": "killAll ends both lanes, and study work can be withdrawn and be too slow like a decision"
+  },
+  {
+   "number": 168,
+   "file": "solver.js",
+   "rule": "if (job.again && code !== 0 && !job.done) waiting.unshift(job)\n      else if",
+   "brokenTo": "if",
+   "outcome": "noticed",
+   "by": "study work gets half of the slots, and one while tables are playing; it is asked again when play takes its room"
+  },
+  {
+   "number": 169,
+   "file": "config.js",
+   "rule": "if (c.mode !== 'practice') no('A stage",
+   "brokenTo": "if (false) no('A stage",
+   "outcome": "noticed",
+   "by": "a stage of a larger tournament: only for practice hands, only for solver 5.41, and never more prizes than players"
+  },
+  {
+   "number": 170,
+   "file": "config.js",
+   "rule": "(c.solver !== '5.41' && (c.you || who.includes('solver')))",
+   "brokenTo": "false",
+   "outcome": "noticed",
+   "by": "a stage of a larger tournament: only for practice hands, only for solver 5.41, and never more prizes than players"
+  },
+  {
+   "number": 171,
+   "file": "config.js",
+   "rule": "c.players.length !== c.seats ||",
+   "brokenTo": "",
+   "outcome": "noticed",
+   "by": "everything else is refused with a sentence that says what to choose"
+  },
+  {
+   "number": 172,
+   "file": "config.js",
+   "rule": "if (clean.prizes.some((x, i) => i > 0 && x > clean.prizes[i - 1])) no(",
+   "brokenTo": "if (false) no(",
+   "outcome": "noticed",
+   "by": "everything else is refused with a sentence that says what to choose"
+  },
+  {
+   "number": 173,
    "file": "config.js",
    "rule": "if (Math.abs(c.prizes.reduce((a, b) => a + b, 0) - 100) > 0.001) no(",
    "brokenTo": "if (false) no(",
@@ -804,7 +1396,7 @@
    "by": "everything else is refused with a sentence that says what to choose"
   },
   {
-   "number": 100,
+   "number": 174,
    "file": "config.js",
    "rule": "if (before && (bb < before.bb || sb < before.sb)) no(",
    "brokenTo": "if (false) no(",
@@ -812,7 +1404,7 @@
    "by": "a blind plan of one's own is checked level by level"
   },
   {
-   "number": 101,
+   "number": 175,
    "file": "config.js",
    "rule": "if (c.mode === 'cash' && c.ante === 'big') no(",
    "brokenTo": "if (false) no(",
@@ -820,7 +1412,7 @@
    "by": "what only makes sense together is checked when the mode uses it, and forgotten by no other mode"
   },
   {
-   "number": 102,
+   "number": 176,
    "file": "config.js",
    "rule": "c.stacks.length !== c.seats ||",
    "brokenTo": "",
@@ -828,7 +1420,7 @@
    "by": "everything else is refused with a sentence that says what to choose"
   },
   {
-   "number": 103,
+   "number": 177,
    "file": "config.js",
    "rule": "kind === 'big-blind' ? l.big :",
    "brokenTo": "",
@@ -836,7 +1428,7 @@
    "by": "the blind plans of a tournament"
   },
   {
-   "number": 104,
+   "number": 178,
    "file": "history.js",
    "rule": "this.#size + line.length > this.#limits.file",
    "brokenTo": "false",
@@ -844,7 +1436,7 @@
    "by": "a full file is followed by the next one, and nothing of the session is missing"
   },
   {
-   "number": 105,
+   "number": 179,
    "file": "history.js",
    "rule": "let sum = this.#limits.file",
    "brokenTo": "let sum = 0",
@@ -852,7 +1444,7 @@
    "by": "a very long session keeps its newest parts and never the one that is being written"
   },
   {
-   "number": 106,
+   "number": 180,
    "file": "history.js",
    "rule": "if (sum > this.#limits.folder) await",
    "brokenTo": "if (sum > this.#limits.folder + this.#limits.file) await",
@@ -860,7 +1452,7 @@
    "by": "a very long session keeps its newest parts and never the one that is being written"
   },
   {
-   "number": 107,
+   "number": 181,
    "file": "history.js",
    "rule": "part.padStart(4, '0')",
    "brokenTo": "part",
@@ -868,7 +1460,31 @@
    "by": "a very long session keeps its newest parts and never the one that is being written"
   },
   {
-   "number": 108,
+   "number": 182,
+   "file": "history.js",
+   "rule": "a.again !== b.again ? Number(a.again) - Number(b.again) :",
+   "brokenTo": "",
+   "outcome": "noticed",
+   "by": "what the user has played, or a bot on its platform, stays when the app fills the whole room with games it plays by itself; only when nothing else is left do the oldest of them go"
+  },
+  {
+   "number": 183,
+   "file": "history.js",
+   "rule": "Number(a.again) - Number(b.again)",
+   "brokenTo": "Number(b.again) - Number(a.again)",
+   "outcome": "noticed",
+   "by": "what the user has played, or a bot on its platform, stays when the app fills the whole room with games it plays by itself; only when nothing else is left do the oldest of them go"
+  },
+  {
+   "number": 184,
+   "file": "history.js",
+   "rule": "s !== null && s.source === 'simulator' && s.config?.you !== true",
+   "brokenTo": "s !== null && s.config?.you !== true",
+   "outcome": "noticed",
+   "by": "what the user has played, or a bot on its platform, stays when the app fills the whole room with games it plays by itself; only when nothing else is left do the oldest of them go"
+  },
+  {
+   "number": 185,
    "file": "history.js",
    "rule": "await fs.promises.truncate(file, size).catch(() => {});",
    "brokenTo": "",
@@ -876,7 +1492,7 @@
    "by": "a disk that is full in the middle of a line leaves no broken line"
   },
   {
-   "number": 109,
+   "number": 186,
    "file": "history.js",
    "rule": "entry.text = text + entry.text;",
    "brokenTo": "",
@@ -884,7 +1500,7 @@
    "by": "a file that another program holds for a moment costs no line"
   },
   {
-   "number": 110,
+   "number": 187,
    "file": "history.js",
    "rule": "this.#timer ??= setTimeout(() => this.flush(), this.againMs).unref()",
    "brokenTo": "",
@@ -892,7 +1508,7 @@
    "by": "a file that another program holds for a moment costs no line"
   },
   {
-   "number": 111,
+   "number": 188,
    "file": "history.js",
    "rule": "if (entry.text.length <= this.#limits.waiting) return",
    "brokenTo": "return",
@@ -900,7 +1516,7 @@
    "by": "what cannot be saved for a long time does not fill the memory, and the gap is told"
   },
   {
-   "number": 112,
+   "number": 189,
    "file": "history.js",
    "rule": "s.replaceAll('\"', '\"\"')",
    "brokenTo": "s",
@@ -908,7 +1524,7 @@
    "by": "the table download opens correctly in a spreadsheet"
   },
   {
-   "number": 113,
+   "number": 190,
    "file": "history.js",
    "rule": "failed ??= e; continue }",
    "brokenTo": "throw e }",
@@ -916,7 +1532,7 @@
    "by": "a file that stays held does not hold up the file of the next session"
   },
   {
-   "number": 114,
+   "number": 191,
    "file": "stats.js",
    "rule": "if (raises === 1) f.add('threeOpp')",
    "brokenTo": "if (raises >= 1) f.add('threeOpp')",
