@@ -20,7 +20,8 @@
 <section>
   <h2>What was tested</h2>
   <ul>
-    <li>Ten tables play at the same time without a break. The solver plays most seats. In three of the sixteen games simple practice opponents sit at the tables, too; they made [[stability.practice]] % of all decisions on Windows. In one of these three games two seats play with the older solver versions.</li>
+    <li>Ten tables play at the same time. [[stability.counted]] The solver plays most seats. In three of the sixteen games simple practice opponents sit at the tables, too; they made [[stability.practice]] % of all decisions on Windows. In one of these three games two seats play with the older solver versions.</li>
+    <li>[[stability.asking]]</li>
     <li>In the four hours on Windows the kind of game changes every 15 minutes, sixteen kinds in all: practice hands, tournaments and cash games, 2 to 8 players, 2 to 300 big blinds, different blinds, antes, prizes and rakes. Tournaments that end begin again by themselves. [[stability.short.games]]</li>
     <li>While the tables play, a second program does to the app what a user or a bad day can do to it: pause, emergency stop, a solver that is killed, hangs or gives wrong answers, files that disappear, the service ended by force, the whole program closed and started again, saved games that go on.</li>
     <li>Afterwards a test program plays every recorded hand once more. The rules of betting it takes from a second set of rules, which was written separately from the code that the tables play with; the app uses this second set, too, to check its own tables. Cards, blinds, chips and dealer button from hand to hand, the best hand, and that each decision was asked for and used exactly once, the test program works out by itself. A mistake in the rules of betting could be missed only if both sets had the same one.</li>
@@ -36,6 +37,7 @@
   <h2>The numbers</h2>
   [[table.stability.numbers]]
   <p>The time of a decision counts from the moment a table first needs it until its action has been checked and carried out. Every try is in it, also those whose answers came too late or could not be used, and so is waiting for a free processor. It stands still only while play stands still at that table: after Pause, while the table is on hold, while the solver program is missing, and while the computer sleeps. An answer that takes longer than 1,500 ms is thrown away and the solver is asked again. Such answers have their own line.</p>
+  <p>[[stability.style]]</p>
   <p>[[stability.still]] [[stability.lighter]]</p>
 </section>
 
@@ -55,7 +57,8 @@
 <section>
   <h2>What was done to the app on purpose</h2>
   [[table.stability.steps]]
-  <p>"Back after": the longest time from the end of the disturbance, for example after Resume was pressed, until every table had made a new decision. [[stability.back]]</p>
+  <p>"Back after": the longest time from the end of the disturbance, for example after Resume was pressed, until every table had made a new decision. More than 60 seconds would have been a failure (in Wine 180). [[stability.back]]</p>
+  <p>[[stability.anew]]</p>
 </section>
 
 <section>
@@ -77,8 +80,8 @@
 
 <section>
   <h2>A four-hour test on your PC</h2>
-  <p>In the app, on the page <b>Check &amp; repair</b>: <b>Test this PC</b>, then <b>Four-hour test</b>. For four hours it plays as many tables as went well in the quick test before it, ten at most, measures times and memory, and writes a results file. When the PC goes off or you stop it, it offers to go on from where it was. It is smaller than the test of this report: eight kinds of games instead of sixteen, and on purpose it only pauses, holds a table, presses the emergency stop, and saves and continues a game. It ends no program and takes no file away, and the hands are checked only while they are played.</p>
-  <p>The whole test of this report, for developers with the source code: <code>node tests/system/stability.js &lt;program folder&gt; &lt;new work folder&gt;</code>, and with <code>--continue</code> an interrupted test goes on.</p>
+  <p>In the app, on the page <b>Check &amp; repair</b>: <b>Test this PC</b>, then <b>Four-hour test</b>. For four hours it plays as many tables as went well in the quick test before it, ten at most, measures the times, the processor, the memory and the graphics card, and writes a results file. When the PC goes off or you stop it, it offers to go on from where it was. It is smaller than the test of this report: eight kinds of games instead of sixteen, and on purpose it only pauses, holds a table, presses the emergency stop, and saves and continues a game. It ends no program and takes no file away, and the hands are checked only while they are played.</p>
+  <p>The whole test of this report, for developers with the source code: <code>node tests/system/stability.js &lt;program folder&gt; &lt;new work folder&gt; --window</code> (<code>--window</code> opens the page of the app and needs the tool Playwright). An interrupted test goes on with <code>node tests/system/stability.js &lt;work folder&gt; --continue</code>. What else is needed on Windows stands in <code>docs/records/6.14-long.md</code>.</p>
 </section>
 </body>
 </html>
