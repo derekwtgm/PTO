@@ -27,9 +27,9 @@ function progressOf(plan, lines) {
       }
       life = null; p.gaveUp = null; before = x
     }
-    if (x.t === 'life') p.lives.push(life = { life: p.lives.length + 1, at: x.at, how: x.how, samples: [] })
+    if (x.t === 'life') p.lives.push(life = { life: p.lives.length + 1, at: x.at, how: x.how, pid: x.pid, samples: [] })
     if (x.t === 'game') { p.names.set(x.name, x.n); games.push(x); if (x.how !== 'seat' && x.saves) s.game ||= x.name }
-    if (x.t === 'sample') { if (s) s.played = Math.max(s.played, x.played); life?.samples.push(x); for (const [k, v] of Object.entries(x.longest || {})) p.longest[k] = Math.max(p.longest[k] || 0, v) }
+    if (x.t === 'sample') { if (s) s.played = Math.max(s.played, x.played); life?.samples.push(sampleOf(life, x)); for (const [k, v] of Object.entries(x.longest || {})) p.longest[k] = Math.max(p.longest[k] || 0, v) }
     if (x.t === 'step') p.windows.push(open = { n: x.n, i: x.i, kind: x.kind, from: x.at, to: null, ok: null })
     if (x.t === 'stepped') { Object.assign(open || {}, { ok: x.ok, notTested: x.notTested, error: x.error, backMs: x.backMs, told: x.told }); end(x.at + AFTER_MS); s.done.set(x.i, x) }
     if (x.t === 'killed') p.killed.add(x.name)
@@ -70,12 +70,16 @@ function waitsOf(checked, windows, all) {
 }
 const of = (notes, group) => Object.entries(notes).filter(([code]) => code.startsWith(group + ':')).reduce((n, [, x]) => n + x, 0)
 
-/** The memory of the service in the longest time without a restart: the first third against the last one. */
+/** A sample that belongs to this service. In Wine a process that is just being started can carry the name of the service for a moment; what was measured of it says nothing about the service, so it counts as not measured. */
+function sampleOf(life, x) { return x.service && life.pid && x.service.pid && x.service.pid !== life.pid ? { ...x, service: null } : x }
+
+/** The memory of the service in the longest time without a restart: the first third against the last one. reserved: what it needs for itself alone, also when Windows has moved a part of it out of the main memory. */
 function memoryOf(lives) {
   const long = (l) => l.samples.length ? l.samples.at(-1).at - l.samples[0].at : 0, life = [...lives].sort((a, b) => long(b) - long(a))[0]; if (!life || life.samples.length < 3) return null
   const own = life.samples.every((x) => x.service), size = (x) => own ? x.service.memoryMB : x.appMB, list = life.samples.map(size), third = Math.max(1, Math.floor(list.length / 3)), first = mean(list.slice(0, third)), last = mean(list.slice(-third)), minutes = long(life) / 60000
   const handles = own ? life.samples.map((x) => x.service.handles).filter(Number.isFinite) : [], grown = (l) => l.length ? { first: one(mean(l.slice(0, third))), last: one(mean(l.slice(-third))) } : null
-  return { minutes: one(minutes), measuredBy: own ? 'the test' : 'the app itself', firstThirdMB: one(first), lastThirdMB: one(last), growthMB: one(last - first), allowedMB: one(first * LIMITS.memoryShare + LIMITS.memoryMB), startMB: list[0], endMB: list.at(-1), mostMB: most(list), openFiles: grown(handles), threads: own ? grown(life.samples.map((x) => x.service.threads)) : null }
+  const alone = life.samples.map((x) => x.service?.ownMB).filter(Number.isFinite), part = Math.max(1, Math.floor(alone.length / 3))
+  return { minutes: one(minutes), measuredBy: own ? 'the test' : 'the app itself', firstThirdMB: one(first), lastThirdMB: one(last), growthMB: one(last - first), allowedMB: one(first * LIMITS.memoryShare + LIMITS.memoryMB), startMB: list[0], endMB: list.at(-1), mostMB: most(list), openFiles: grown(handles), threads: own ? grown(life.samples.map((x) => x.service.threads)) : null, reserved: alone.length > 2 ? { firstThirdMB: one(mean(alone.slice(0, part))), lastThirdMB: one(mean(alone.slice(-part))) } : null }
 }
 
 /**
@@ -153,4 +157,4 @@ function told(r) {
     r.interruptions.length ? 'interruptions that do not count: ' + r.interruptions.map((x) => x.why + ', ' + Math.round(x.ms / 1000) + ' s').join('; ') + (r.lostHands || r.lostGames ? '; ' + [r.lostHands ? plural(r.lostHands, 'hand') : '', r.lostGames ? 'the whole record of ' + plural(r.lostGames, 'game') : ''].filter(Boolean).join(' and ') + ' of these moments never reached the disk' : '') : 'no interruptions', ...(r.notes.room ? ['the app has removed its oldest files with hands ' + plural(r.notes.room, 'time') + ', because its history is kept below a limit'] : []), ...r.steps.flatMap((x) => x.failed.map((e) => 'DID NOT WORK ' + x.text + ': ' + e)), ...r.steps.filter((x) => x.why).map((x) => 'NOT TESTED ' + x.text + ': ' + x.why), ...r.problems.slice(0, 20).map((x) => 'PROBLEM ' + x.at + ' ' + x.text), ...r.crashes.map((x) => 'ENDED BY ITSELF ' + x.at + ' ' + x.text), ...r.stoodStill.slice(0, 20).map((x) => 'STOOD STILL ' + x.at + ' ' + x.text), ...r.faults.examples.slice(0, 20).map((f) => 'FAULT ' + [f.session, 'table ' + f.table, 'hand ' + f.hand, f.kind, f.text].join(' | '))].join('\n')
 }
 
-module.exports = { progressOf, notesOf, waitsOf, memoryOf, windowOf, resultOf, told }
+module.exports = { progressOf, notesOf, waitsOf, sampleOf, memoryOf, windowOf, resultOf, told }

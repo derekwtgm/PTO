@@ -12,7 +12,7 @@ if (!name || !/^[a-z]+$/.test(name) || !fs.existsSync(source) || !out || !values
   const html = fs.readFileSync(source, 'utf8').replace(/\[\[([\w.-]+)\]\]/g, (all, key) => {
     if (values[key] === undefined) { missing.add(key); return '<mark>' + key + '</mark>' }
     return /^(table|chart)\./.test(key) ? values[key] : String(values[key]).replaceAll('&', '&amp;').replaceAll('<', '&lt;')
-  })
+  }).replace(/<(p|li)\b[^>]*>[\s\S]*?<\/\1>/g, (text) => text.replace(/(\d) (%|ms|MB|GB|BB)(?!\w)/g, '$1\u00a0$2'))      // a number stays on one line with its unit
   if (missing.size && !draft) { console.error('Missing values: ' + [...missing].join(', ')); process.exit(1) }
   const known = words({ source: path.resolve(__dirname, '../..'), folders: [] }), found = find(Buffer.from(html), [...known.personal, ...known.tools]); if (found.length) { console.error('This must not stand in a report: ' + found.join('; ')); process.exit(1) }
   const page = path.join(__dirname, '.' + name + '.tmp.html'), browser = await chromium.launch()

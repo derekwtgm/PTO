@@ -39,7 +39,7 @@ function bars({ names, colours = names.map((n, i) => COLOUR[n] || ORDER[i]), gro
 }
 
 /** Lines over a number. lines: [{ name, points: [[x, y], …] }]; limit: { value, name } a dashed line. */
-function lines({ lines: list, colours = list.map((l, i) => COLOUR[l.name] || ORDER[i]), xName, yName, limit, decimals = 0, label, width = 660, height = 250, from = null }) {
+function lines({ lines: list, colours = list.map((l, i) => COLOUR[l.name] || ORDER[i]), xName, yName, limit, decimals = 0, label, width = 660, height = 250, from = null, dots = true }) {
   const left = 58, right = 150, top = 24, bottom = 38, all = list.flatMap((l) => l.points), ys = [...all.map((p) => p[1]), ...(limit ? [limit.value] : []), ...(from === null ? [] : [from])], xs = all.map((p) => p[0]), y = scale(Math.min(...ys), Math.max(...ys), 5), x = scale(Math.min(0, ...xs), Math.max(...xs), 6)
   const X = (v) => left + (v - x.from) / (x.to - x.from) * (width - left - right), Y = (v) => height - bottom - (v - y.from) / (y.to - y.from) * (height - top - bottom); let out = text(left, 12, yName, 'fill="' + SOFT + '"') + text(width - right, height - 4, xName, 'text-anchor="end" fill="' + SOFT + '"')
   const digits = (step) => step < 1 ? (step < 0.1 ? 2 : 1) : step % 1 ? 1 : 0
@@ -49,8 +49,8 @@ function lines({ lines: list, colours = list.map((l, i) => COLOUR[l.name] || ORD
   const ends = list.map((l, i) => ({ i, y: Y(l.points.at(-1)[1]) })).sort((a, b) => a.y - b.y); for (let i = 1; i < ends.length; i++) ends[i].at = Math.max(ends[i].y, (ends[i - 1].at ?? ends[i - 1].y) + 14)
   list.forEach((l, i) => {
     out += '<path d="M' + l.points.map((p) => X(p[0]).toFixed(1) + ' ' + Y(p[1]).toFixed(1)).join('L') + '" fill="none" stroke="' + colours[i] + '" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>'
-    if (l.points.length <= 30) out += l.points.map((p) => '<circle cx="' + X(p[0]).toFixed(1) + '" cy="' + Y(p[1]).toFixed(1) + '" r="4" fill="' + colours[i] + '" stroke="#fff" stroke-width="2"/>').join('')
-    const e = ends.find((k) => k.i === i), at = e.at ?? e.y, px = X(l.points.at(-1)[0]); out += (Math.abs(at - e.y) > 3 ? '<line x1="' + (px + 6).toFixed(1) + '" y1="' + e.y.toFixed(1) + '" x2="' + (width - right + 6) + '" y2="' + at.toFixed(1) + '" stroke="' + SOFT + '" stroke-width="0.7"/>' : '') + '<circle cx="' + (width - right + 12) + '" cy="' + at.toFixed(1) + '" r="4" fill="' + colours[i] + '"/>' + text(width - right + 20, at + 4, l.name + ': ' + num(l.points.at(-1)[1], decimals))
+    if (dots && l.points.length <= 30) out += l.points.map((p) => '<circle cx="' + X(p[0]).toFixed(1) + '" cy="' + Y(p[1]).toFixed(1) + '" r="4" fill="' + colours[i] + '" stroke="#fff" stroke-width="2"/>').join('')
+    const e = ends.find((k) => k.i === i), at = e.at ?? e.y, px = X(l.points.at(-1)[0]); out += (Math.abs(at - e.y) > 3 && width - right - px < 40 ? '<line x1="' + (px + 6).toFixed(1) + '" y1="' + e.y.toFixed(1) + '" x2="' + (width - right + 6) + '" y2="' + at.toFixed(1) + '" stroke="' + SOFT + '" stroke-width="0.7"/>' : '') + '<circle cx="' + (width - right + 12) + '" cy="' + at.toFixed(1) + '" r="4" fill="' + colours[i] + '"/>' + text(width - right + 20, at + 4, l.name + ': ' + num(l.points.at(-1)[1], decimals))
   })
   return frame(width, height, out, label)
 }
