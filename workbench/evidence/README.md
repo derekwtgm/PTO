@@ -27,6 +27,8 @@ all that were known then. Both were tested, but never sent. Everything here belo
 | `native/update` | The update that people do: the first Setup is installed and used, then this one is run over it while its app is open. Is every file the new one, and is everything that was saved still there? The same with the portable ZIP. This is the second try with the same files: in the first one the test itself was wrong (`development-record.md`, "Ninth and tenth round on real Windows"). Pictures were taken, but are not kept here | Windows itself |
 | `native/defender` | Microsoft Defender looks through Setup, ZIP and the unpacked program | Windows itself |
 | `native/long-1`, `native/long-2` ... | The long run with ten tables. When one computer was not enough, the next one went on; the last folder has the whole run | Windows itself |
+| `native/guarded` | Ten tables for one hour with the real-time protection of Microsoft Defender switched on. It was off in the four hours. `machine.json` has the settings that were found | Windows itself |
+| `native/same-answers` | 1,163 questions to solver 5.41 (decisions, charts, finished hands) that the program for Linux had answered: is every number of the answers the same? The questions with the answers are in the source, `tests/solver/fixtures/same-answers.json.gz` | Windows itself |
 | `first-files/long-1`, `second-files/long-1`, `third-files/long-1` ... | The long run with the earlier sets of files. The tables are the same in all sets; besides the solver, only the study library, the judgement of plays and some texts were changed | Windows itself |
 | `solver.txt` | Solver 5.41: rules, prize money, small games with known solutions, clear situations, how it notices the habits of others; solver 5.40 and 5.39 unchanged | Linux, real solver |
 | `validation.json`, `validation.txt` | The mathematical checks. The validation report explains each of them | Linux |
@@ -48,6 +50,7 @@ all that were known then. Both were tested, but never sent. Everything here belo
 | `long-run.txt` | The tools of the long run themselves: do they notice wrong records and an app that is ill? | Linux |
 | `faults.txt`, `faults.json` | Rules of the app, broken on purpose one at a time: does a test notice? | Linux |
 | `endurance.txt`, `endurance.json`, `endurance.journal.jsonl` | The long run with ten tables. The journal has every sample and every disturbance | Linux |
+| `quiet-hour/` | Ten tables for one hour in which nothing was done to the app. It was made once and by hand, to see whether the memory of the service goes on growing when it is not started again | Linux, Chromium |
 | `windows-endurance.*` | The same with the Windows programs | Wine |
 | `launcher.txt` | The start program. The tests marked `real` use the real service and solver, most others a stand-in for the service or the browser | Wine |
 | `package.txt` | Build tools, content of all packages, a second build with the same bytes, Setup, update, uninstall | Linux and Wine |
