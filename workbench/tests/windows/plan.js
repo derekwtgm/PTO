@@ -8,7 +8,7 @@
 //   node tests/windows/plan.js verdict <folder with the results of all jobs>  what came out; $NEEDS says how the jobs ended
 const fs = require('node:fs'), path = require('node:path'), { createHash } = require('node:crypto')
 
-const PARTS = ['system', 'package', 'launcher', 'defender', 'update'], RUNNERS = ['windows-latest', 'windows-2025', 'windows-2022']
+const PARTS = ['system', 'package', 'launcher', 'defender', 'update', 'same-answers'], RUNNERS = ['windows-latest', 'windows-2025', 'windows-2022']
 const AROUND = 20         // minutes for everything before and after the test itself: files, screen, browser, results
 const LONGEST = 300       // GitHub ends a job after 360 minutes, whatever is asked for
 const BUTTONS = [1, 2, 4, 6, 8, 10]      // the numbers of tables that the page offers: the test of the whole app clicks on one of them

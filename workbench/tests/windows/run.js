@@ -2,7 +2,7 @@
 'use strict'
 // One part of the tests on Windows itself. However it ends, <out>/result.json says so (report.js brings it to the people who read it):
 //   node tests/windows/run.js machine --out <folder> [--width 1920] [--height 1080] [--scale 100] [--guard on]
-//   node tests/windows/run.js system|package|launcher|defender|update --release <folder> --tools <folder> --out <folder> --minutes <n> [--tables <n>] [--before <folder>]
+//   node tests/windows/run.js system|package|launcher|defender|update|same-answers --release <folder> --tools <folder> --out <folder> --minutes <n> [--tables <n>] [--before <folder>]
 // release: the files that tools/build.sh made; before: those of an earlier release, for the update; tools: the test programs that tests/windows/tools.sh made on Linux. For trials: --only <group,group>.
 const fs = require('node:fs'), os = require('node:os'), path = require('node:path'), { spawn, spawnSync } = require('node:child_process')
 const native = require('./native.js'), { complete } = require('../../tools/pack.js')
@@ -70,6 +70,12 @@ const parts = {
   async update() {
     const r = await run('update', process.execPath, [path.join(ROOT, 'tests/system/update.js'), path.resolve(o.before), RELEASE, fresh(BIG, 'update'), '--helper', path.join(TOOLS, 'package', 'helper.exe'), '--shots', path.join(OUT, 'pictures'), '--out', path.join(OUT, 'update.json')]), x = json(path.join(OUT, 'update.json'))
     return x ? { passed: x.passed, failed: x.failed, skipped: x.notRun, late: r.late, reasons: [...x.results.filter((t) => !t.ok).map((t) => t.name + ': ' + short(t.error)), ...(x.notRun ? [x.notRun + ' parts were not reached'] : [])] } : lost(r)
+  },
+  /** Does solver 5.41 say here what it says on Linux, to the last digit? tests/solver/same-answers.js. */
+  async 'same-answers'() {
+    const at = portable(fresh(BIG, 'same answers')); complete(at)
+    const r = await run('same-answers', process.execPath, [path.join(ROOT, 'tests/solver/same-answers.js'), path.join(at, 'app', 'solver', 'mwcli.exe'), path.join(OUT, 'same-answers.json')]), x = json(path.join(OUT, 'same-answers.json')); if (!x) return lost(r)
+    return { passed: x.same, failed: x.questions - x.same, skipped: 0, late: r.late, reasons: x.different.slice(0, 5).map((d) => d.mode + ': ' + d.different.length + ' other numbers, the first one ' + d.different[0].join(' ')) }
   },
   /** Setup and uninstaller in every situation: the groups setup, upgrade and windows of tests/package. */
   async package() {
