@@ -1,6 +1,8 @@
 'use strict'
 // A second count of what a raise before the flop brings to somebody who knows the answers of solver 5.41, and how often it gives up against an all-in at the table.
 //   node tests/solver/second-count.js <mwcli> <live541.dat> <result.json> [effort 0..4] [earlier mwcli] [earlier mwcli for the all-ins]      (the numbers of an earlier solver stand beside the new ones; without the last one the same solver is asked everything)
+//   node tests/solver/second-count.js <as above, with both earlier programs> 2/8        only every eighth place, beginning with the second one, for one of eight computers (.github/workflows/m614-checks.yml)
+//   node tests/solver/second-count.js join <result.json> <all these shares ...>
 // giving-up.js and small-raises.js ask the solver itself what such a raise is worth. There the others answer by heart, as the learned strategy with its rule for raises does, and a mistake in the values could stay hidden.
 // Here everybody who still has to answer decides with every hand they can hold, as at the table, and what the raise brings against these answers is counted with the exact chances of the cards (they stand at the end of live541.dat).
 // That is exact when all give up, and when the last one who can still answer an all-in calls it or gives up. Any other raise over the raise counts as an all-in, which the raiser calls or not, whichever is better. After a call it is only
@@ -113,24 +115,43 @@ async function secondCount(exe, data, { spots = SPOTS, effort = 1, tell = () => 
     const high = Math.max(...bets), risk = to - bets[me], called = 0.15 * (dead + risk + to - high), limit = size === 'a' && !prizes ? Math.round(1000 * (risk + (high <= bets[me] ? 0.15 * dead : 0) - called) / (risk - called + dead)) / 10 : undefined, together = (f) => Math.round(1000 * answer.reduce((n, a) => n * f(a) / 100, 1)) / 10
     rows.push({ ...(spot.kind ? { kind: spot.kind, after: spot.answers } : {}), players, bb, prizes, by, before, to: Math.round(100 * to) / 100, ...(size === 'a' ? { allIn: true } : {}), unit: prizes ? 'percent of the prizes' : 'BB', often: Number(often.toPrecision(3)), gain, error: Math.round(1e4 * error) / 1e4, gainLearned, estimate, ...(limit === undefined ? {} : { limit }), allGiveUp: together((a) => a.givesUp), allGiveUpLearned: together((a) => a.learned.givesUp), most, answers: answer }); tell(rows.at(-1))
   }
+  return { effort, ...summary(rows), rows }
+}
+/** What all the raises together say. */
+function summary(rows) {
   /** What all the raises of one table size and one stack bring together in 100 hands to somebody who sits in every seat equally often: against the answers at the table, and against those by heart. */
   const together = (list, what = 'gain') => { const o = {}; for (const r of list) { const at = r.players + ' players, ' + r.bb + ' BB'; o[at] = (o[at] || 0) + r.often * r[what] / r.players } return Object.fromEntries(Object.entries(o).map(([at, x]) => [at, Math.round(100 * x) / 100])) }
   const of = (unit) => { const list = rows.filter((r) => r.unit === unit); if (!list.length) return null; const top = list.reduce((a, b) => b.gain > a.gain ? b : a); return { raises: list.length, average: Math.round(1e4 * sum(list.map((r) => r.gain)) / list.length) / 1e4, most: top.gain, where: rows.indexOf(top), averageLearned: Math.round(1e4 * sum(list.map((r) => r.gainLearned)) / list.length) / 1e4, averageEstimate: Math.round(1e4 * sum(list.map((r) => r.estimate)) / list.length) / 1e4 } }
   const kinds = [...new Set(rows.map((r) => r.kind))].filter(Boolean), per = (what) => Object.fromEntries(kinds.map((kind) => [kind, together(rows.filter((r) => r.kind === kind), what)]))
-  return { effort, chips: of('BB'), prizes: of('percent of the prizes'), per100: per('gain'), per100Learned: per('gainLearned'), rows }
+  return { chips: of('BB'), prizes: of('percent of the prizes'), per100: per('gain'), per100Learned: per('gainLearned') }
 }
-module.exports = { secondCount, chances, SPOTS, ALLINS }
+/** The result file, from all rows of this solver and of the earlier ones. */
+function finished({ program, strategy, effort, rows, allIns, earlier }) {
+  const { chips, prizes } = summary(rows), a = summary(allIns), result = { program, strategy, effort, chips, prizes, rows, per100: a.per100, per100Learned: a.per100Learned, allIns }; if (!earlier) return result
+  const was = summary(earlier.rows), short = (r) => ({ gain: r.gain, gainLearned: r.gainLearned, allGiveUp: r.allGiveUp, allGiveUpLearned: r.allGiveUpLearned }), each = (what) => earlier.rows.map((r) => r[what])
+  return { ...result, earlier: { program: earlier.program, chips: was.chips, prizes: was.prizes, gain: each('gain'), gainLearned: each('gainLearned'), estimate: each('estimate'), programAllIns: earlier.programAllIns, per100: summary(earlier.allIns).per100, allIns: earlier.allIns.map(short) } }
+}
+/** Puts the shares of several computers together again, each place where it belongs. */
+function joined(shares) {
+  const n = shares.length, by = [...shares].sort((a, b) => a.share[0] - b.share[0]), head = (x) => JSON.stringify([x.program, x.strategy, x.effort, x.earlier.program, x.earlier.programAllIns]); if (by.some((x, i) => x.share[1] !== n || x.share[0] !== i + 1)) throw new Error('Shares are missing or stand there twice: ' + by.map((x) => x.share.join('/')).join(', ')); if (by.some((x) => head(x) !== head(by[0]))) throw new Error('The shares were not made with the same programs')
+  const all = (of, spots) => spots.map((spot, k) => { const r = of(by[k % n])[Math.floor(k / n)]; if (!r || r.players !== spot[0] || r.bb !== spot[1] || r.by !== spot[3] || r.before !== spot[4] || (r.kind || '') !== (spot.kind || '')) throw new Error('A place is missing: ' + JSON.stringify(spot)); return r })
+  const { program, strategy, effort, earlier } = by[0]; return finished({ program, strategy, effort, rows: all((x) => x.rows, SPOTS), allIns: all((x) => x.allIns, ALLINS), earlier: { program: earlier.program, programAllIns: earlier.programAllIns, rows: all((x) => x.earlier.rows, SPOTS), allIns: all((x) => x.earlier.allIns, ALLINS) } })
+}
+module.exports = { secondCount, finished, joined, chances, SPOTS, ALLINS }
 
 if (require.main === module) {
-  const [exe, data, file, effort = '1', earlier, earlierAllIns = earlier] = process.argv.slice(2); if (!exe || !data || !file) { console.error('node tests/solver/second-count.js <mwcli> <live541.dat> <result.json> [effort 0..4] [earlier mwcli] [earlier mwcli for the all-ins]'); process.exit(2) }
+  const joins = process.argv[2] === 'join', [exe, data, file, effort = '1', earlier, earlierAllIns = earlier, share = '1/1'] = process.argv.slice(2), [, i, n] = (/^(\d+)\/(\d+)$/.exec(share) || []).map(Number); if (joins ? !file : !exe || !data || !file || !(i >= 1 && i <= n)) { console.error('See the first lines of tests/solver/second-count.js'); process.exit(2) }
   const tell = (r) => console.log((r.kind ? r.kind + ': ' : '') + r.players + ' players, ' + r.bb + ' BB' + (r.prizes ? ', prizes ' + r.prizes.join('/') : '') + ', ' + (r.before || 'first') + ', ' + r.by + (r.allIn ? ' all-in' : ' raises to ' + r.to) + (r.limit === undefined ? '' : ': all give up ' + r.allGiveUp + ' (by heart ' + r.allGiveUpLearned + ', limit ' + r.limit + ')') + ': brings ' + r.gain + ' ' + r.unit + ' ± ' + r.error + ' per hand (by heart ' + r.gainLearned + ', the solver itself says ' + r.estimate + '), comes up in ' + r.often + ' of 100 hands; ' + r.answers.map((a) => a.seat + ' gives up ' + a.givesUp + ' (learned ' + a.learned.givesUp + '), calls ' + a.calls + ' (' + a.learned.calls + '), raises ' + a.raises + ' (' + a.learned.raises + ')').join('; ') + '; most: ' + r.most.join(', '))
   ;(async () => {
-    const hash = (f) => createHash('sha256').update(fs.readFileSync(f)).digest('hex'), options = { effort: Number(effort), tell }, { per100: _, per100Learned: __, ...now } = await secondCount(exe, data, options), a = await secondCount(exe, data, { ...options, spots: ALLINS }), allIns = a.rows, result = { program: hash(exe), strategy: hash(data), ...now, per100: a.per100, per100Learned: a.per100Learned, allIns }
-    fs.writeFileSync(file, JSON.stringify(result, null, 1) + '\n'); if (earlier) {
-      const was = await secondCount(earlier, data, options), then = await secondCount(earlierAllIns, data, { ...options, spots: ALLINS }), short = (r) => ({ gain: r.gain, gainLearned: r.gainLearned, allGiveUp: r.allGiveUp, allGiveUpLearned: r.allGiveUpLearned })
-      result.earlier = { program: hash(earlier), chips: was.chips, prizes: was.prizes, gain: was.rows.map((r) => r.gain), gainLearned: was.rows.map((r) => r.gainLearned), estimate: was.rows.map((r) => r.estimate), programAllIns: hash(earlierAllIns), per100: then.per100, allIns: then.rows.map(short) }
+    const hash = (f) => createHash('sha256').update(fs.readFileSync(f)).digest('hex'), save = (to, x) => fs.writeFileSync(to, JSON.stringify(x, null, 1) + '\n'); let result
+    if (joins) save(data, result = joined(process.argv.slice(4).map((f) => JSON.parse(fs.readFileSync(f, 'utf8')))))
+    else {
+      const mine = (spots) => spots.filter((_, k) => k % n === i - 1), asks = async (program, spots) => (await secondCount(program, data, { spots: mine(spots), effort: Number(effort), tell })).rows
+      const raw = { program: hash(exe), strategy: hash(data), effort: Number(effort), rows: await asks(exe, SPOTS), allIns: await asks(exe, ALLINS) }; if (n === 1) save(file, finished(raw))
+      if (earlier) raw.earlier = { program: hash(earlier), programAllIns: hash(earlierAllIns), rows: await asks(earlier, SPOTS), allIns: await asks(earlierAllIns, ALLINS) }
+      if (n > 1) return save(file, { share: [i, n], ...raw }); save(file, result = finished(raw))
     }
-    fs.writeFileSync(file, JSON.stringify(result, null, 1) + '\n'); for (const [text, x] of [['now', result], ['earlier', result.earlier]]) if (x) console.log(text + ': ' + JSON.stringify(x.chips) + ' ' + JSON.stringify(x.prizes))
-    const over = allIns.filter((r) => r.allGiveUp > r.limit + 2); console.log('all-ins: ' + allIns.length + ', those for chips given up more than 2 points above the limit: ' + over.length + (over.length ? ', the worst: ' + JSON.stringify(over.reduce((a, b) => b.gain > a.gain ? b : a)) : ''))
+    for (const [text, x] of [['now', result], ['earlier', result.earlier]]) if (x) console.log(text + ': ' + JSON.stringify(x.chips) + ' ' + JSON.stringify(x.prizes))
+    const over = result.allIns.filter((r) => r.allGiveUp > r.limit + 2); console.log('all-ins: ' + result.allIns.length + ', those for chips given up more than 2 points above the limit: ' + over.length + (over.length ? ', the worst: ' + JSON.stringify(over.reduce((a, b) => b.gain > a.gain ? b : a)) : ''))
   })().catch((e) => { console.error(e.message); process.exitCode = 1 })
 }

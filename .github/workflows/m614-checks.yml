@@ -1,0 +1,50 @@
+name: M6.14 checks
+# The counts around the rule for all-ins of solver 5.41 on the free computers of GitHub: the second count of what a raise brings (in shares), all-ins against players of known styles, and how soon somebody is noticed who goes all-in with anything.
+# A round starts when a push to the working branch changes the file m614-checks-request.json, which says how the work is shared out; nothing else starts it.
+# This workflow only reads the repository. The results stand packed in the logs:  node workbench/tests/solver/matches-read.js files <run id> <folder>
+on:
+  push:
+    branches: [claude/eloquent-mendel-0yv73h]
+    paths: [m614-checks-request.json]
+permissions:
+  contents: read
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      shares: ${{ steps.plan.outputs.shares }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with: { node-version: 22.24.0, package-manager-cache: false }
+      - id: plan
+        run: node workbench/tests/solver/matches-read.js plan m614-checks-request.json | tee -a "$GITHUB_OUTPUT"
+
+  counts:
+    needs: plan
+    strategy:
+      fail-fast: false
+      matrix:
+        share: ${{ fromJSON(needs.plan.outputs.shares) }}
+    name: ${{ matrix.share.part }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with: { node-version: 22.24.0, package-manager-cache: false }
+      # The strategy file lies in the repository in parts, the programs are made from their source. All of them are compared with their check sums.
+      - name: The count
+        env:
+          PART: ${{ matrix.share.part }}
+        run: bash workbench/tests/solver/checks.sh "$PART" "$RUNNER_TEMP/count"
+      - name: The result, packed
+        if: ${{ !cancelled() }}
+        run: node workbench/tests/solver/matches-read.js pack "$RUNNER_TEMP/count/result.json"
