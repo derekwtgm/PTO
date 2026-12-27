@@ -3,7 +3,7 @@
 // So the same result comes out again at any time, also after the run was cut off and went on.
 const { joined, CLASSES } = require('./audit.js'), { STEPS, LIMITS, allows } = require('./stability-plan.js')
 
-const ORDINARY = new Set(['resumed', 'released', 'checked', 'stopped', 'emergency', 'chips'])      // notes of the app that follow a button, tell that all is well, or belong to the game (chips: a cash table begins again)
+const ORDINARY = new Set(['resumed', 'released', 'checked', 'stopped', 'emergency', 'chips', 'room'])      // notes of the app that follow a button, tell that all is well, or belong to the game (chips: a cash table begins again; room: the oldest files of the history have gone, because it is kept below a limit)
 const AFTER_MS = 1500                    // a step is over when all tables play again. What it did can still be noted a moment later
 const LIMIT_MS = 1500                    // for a decision
 const one = (x) => Math.round(x * 10) / 10, mean = (list) => list.length ? list.reduce((a, b) => a + b, 0) / list.length : null, most = (list) => list.length ? Math.max(...list) : null
@@ -49,13 +49,14 @@ function progressOf(plan, lines) {
 
 /** Which notes of the app belong to something that was done on purpose at that moment, and which do not. checked: results of audit.js with their notes. cuts: when the computer itself stood still; then the app may say so. */
 function notesOf(checked, windows, cuts = []) {
-  const planned = {}, outside = {}, examples = []
+  const planned = {}, outside = {}, examples = []; let room = 0
   for (const r of checked) for (const e of r.notes || []) {
+    if (e.code === 'room') room++
     if (ORDINARY.has(e.code) || (e.code === 'asleep' && cuts.some((x) => e.time >= x.from && e.time <= x.to + AFTER_MS))) continue
     const w = windows.find((x) => e.time >= x.from && e.time <= (x.to ?? Infinity) && allows(x.kind, e.code))
     if (w) planned[e.code] = (planned[e.code] || 0) + 1; else { outside[e.code] = (outside[e.code] || 0) + 1; if (examples.length < 40) examples.push({ session: r.name, ...e }) }
   }
-  return { planned, outside, examples }
+  return { planned, outside, examples, room }
 }
 /**
  * How many decisions took longer than the limit, or never came after an answer that was too late, and how many of them because of what was done to the app on purpose: then the solver was disturbed at
@@ -149,7 +150,7 @@ function told(r) {
     'processor of the computer: ' + n(r.processor.averagePercent) + ' % on average, at most ' + n(r.processor.mostPercent) + ' %; graphics card: ' + (typeof r.graphicsCard === 'string' ? r.graphicsCard : r.graphicsCard.averagePercent + ' % on average'),
     ...(r.window && !r.window.error ? ['window of the app, in ' + r.window.browser + ': ' + n(r.window.shareOfOneCore) + ' % of one processor core; all processes of the browser together ' + (r.window.ownMB ? n(r.window.ownMB.first) + ' MB, later ' + n(r.window.ownMB.last) + ' MB' : 'not measured'), ...r.window.examples.slice(0, 5).map((x) => 'window: ' + x)] : r.window ? [] : ['the window of the app was not open']),
     'done on purpose: ' + r.steps.filter((s) => s.done).map((s) => s.text + ' (' + s.ok + ' of ' + s.done + (s.backMs ? ', all tables played again after ' + n(s.backMs.most) + ' ms at most' : '') + ')').join('; '),
-    r.interruptions.length ? 'interruptions that do not count: ' + r.interruptions.map((x) => x.why + ', ' + Math.round(x.ms / 1000) + ' s').join('; ') + (r.lostHands || r.lostGames ? '; ' + [r.lostHands ? plural(r.lostHands, 'hand') : '', r.lostGames ? 'the whole record of ' + plural(r.lostGames, 'game') : ''].filter(Boolean).join(' and ') + ' of these moments never reached the disk' : '') : 'no interruptions', ...r.steps.flatMap((x) => x.failed.map((e) => 'DID NOT WORK ' + x.text + ': ' + e)), ...r.steps.filter((x) => x.why).map((x) => 'NOT TESTED ' + x.text + ': ' + x.why), ...r.problems.slice(0, 20).map((x) => 'PROBLEM ' + x.at + ' ' + x.text), ...r.crashes.map((x) => 'ENDED BY ITSELF ' + x.at + ' ' + x.text), ...r.stoodStill.slice(0, 20).map((x) => 'STOOD STILL ' + x.at + ' ' + x.text), ...r.faults.examples.slice(0, 20).map((f) => 'FAULT ' + [f.session, 'table ' + f.table, 'hand ' + f.hand, f.kind, f.text].join(' | '))].join('\n')
+    r.interruptions.length ? 'interruptions that do not count: ' + r.interruptions.map((x) => x.why + ', ' + Math.round(x.ms / 1000) + ' s').join('; ') + (r.lostHands || r.lostGames ? '; ' + [r.lostHands ? plural(r.lostHands, 'hand') : '', r.lostGames ? 'the whole record of ' + plural(r.lostGames, 'game') : ''].filter(Boolean).join(' and ') + ' of these moments never reached the disk' : '') : 'no interruptions', ...(r.notes.room ? ['the app has removed its oldest files with hands ' + plural(r.notes.room, 'time') + ', because its history is kept below a limit'] : []), ...r.steps.flatMap((x) => x.failed.map((e) => 'DID NOT WORK ' + x.text + ': ' + e)), ...r.steps.filter((x) => x.why).map((x) => 'NOT TESTED ' + x.text + ': ' + x.why), ...r.problems.slice(0, 20).map((x) => 'PROBLEM ' + x.at + ' ' + x.text), ...r.crashes.map((x) => 'ENDED BY ITSELF ' + x.at + ' ' + x.text), ...r.stoodStill.slice(0, 20).map((x) => 'STOOD STILL ' + x.at + ' ' + x.text), ...r.faults.examples.slice(0, 20).map((f) => 'FAULT ' + [f.session, 'table ' + f.table, 'hand ' + f.hand, f.kind, f.text].join(' | '))].join('\n')
 }
 
 module.exports = { progressOf, notesOf, waitsOf, memoryOf, windowOf, resultOf, told }
