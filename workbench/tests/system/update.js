@@ -73,6 +73,9 @@ async function kept(p) {
     ranges: (await p.get('library/ranges')).ranges, scenarios: (await p.get('library/scenarios')).scenarios, trainings, answers: await Promise.all(trainings.map((t) => p.get('library/training?question=1&id=' + t.id))), progress: await p.get('library/progress') }
 }
 const counts = (x) => ({ games: x.saves.length, sessions: x.sessions.length, hands: x.hands.length, reviews: x.hands.filter((h) => h.review).length, calculations: x.calculations.length, ranges: x.ranges.filter((r) => !r.ready).length, scenarios: x.scenarios.filter((s) => !s.ready).length, trainings: x.trainings.length })
+/** What was saved, as the new app gives it out: reviews and calculations of an earlier build of the solver say so, and nothing else is different. */
+const REVIEWED = 'An earlier build of solver 5.41 made this review. "Review again" asks the one in this program.', CALCULATED = 'An earlier build of solver 5.41 has calculated this. The one in this program can come to other numbers.'
+const told = (x) => { const old = (r) => r && r.build !== NEW.solver.build; return { ...x, hands: x.hands.map((h) => old(h.review) ? { ...h, review: { ...h.review, notes: [...(h.review.notes || []), REVIEWED] } } : h), calculations: x.calculations.map((c) => old(c) ? { ...c, changed: CALCULATED } : c) } }
 const builds = (x) => ({ reviews: [...new Set(x.hands.map((h) => h.review?.build))], calculations: [...new Set(x.calculations.map((c) => c.build))] })
 /** Every file of the program folder against the list of the release; `also` may be there too. */
 function same(folder, release, also = []) {
@@ -120,7 +123,7 @@ const parts = {
   async 'the new app starts, and everything that was saved is there'() {
     p = await Program.start(PROGRAM); const v = await p.ready(); isNew(v); await p.open(); assert.deepEqual(v.files.restored, []); const now = await kept(p), added = now.saves.filter((s) => !mine.saves.some((m) => m.id === s.id))
     assert.equal(added.length, 1, 'the game that was playing when Setup closed the app was saved, too'); assert.equal(now.sessions.length, mine.sessions.length + 1)
-    now.saves = now.saves.filter((s) => s !== added[0]); const i = now.sessions.findIndex((s) => !mine.sessions.some((m) => m.id === s.id)); now.sessions.splice(i, 1); now.played.splice(i, 1); assert.deepEqual({ ...now, settings: { ...now.settings, last: null } }, { ...mine, settings: { ...mine.settings, last: null } }); return { ...counts(now), alsoSaved: added[0].hands ?? null, solver: v.solver.build }
+    now.saves = now.saves.filter((s) => s !== added[0]); const i = now.sessions.findIndex((s) => !mine.sessions.some((m) => m.id === s.id)); now.sessions.splice(i, 1); now.played.splice(i, 1); assert.deepEqual({ ...now, settings: { ...now.settings, last: null } }, told({ ...mine, settings: { ...mine.settings, last: null } })); return { ...counts(now), alsoSaved: added[0].hands ?? null, solver: v.solver.build, saidToBeOfAnEarlierSolver: now.hands.filter((h) => h.review?.notes?.includes(REVIEWED)).length + now.calculations.filter((c) => c.changed === CALCULATED).length }
   },
   async 'the saved games go on, and a new chart comes from the new solver'() {
     const { saves } = await p.get('saves'), went = {}; for (const s of saves) { await p.post('save/continue', { id: s.id }); const v = await p.until((x) => x.session.state === 'running' && x.tables.length && (x.tables[0].turn || x.session.totals.decisions > s.decisions + 10 || (s.decisions === undefined && x.session.totals.decisions > 10)), 120000); assert.equal(v.session.totals.refused, 0); went[s.mode + ', ' + v.tables.length + (v.tables.length > 1 ? ' tables' : ' table')] = v.tables[0].hand; await p.post('session/stop'); await p.until((x) => x.session.can.start) }
@@ -129,13 +132,13 @@ const parts = {
   // This is what the progress report tells people to do who have used the study library with the first files.
   async 'study library, Hands, "Choose all on this page", Review: every review comes from the new solver now, and the notes stay'() {
     const { page } = p, before = await kept(p); await page.click('#t-library'); await page.waitForSelector('#library-all'); await page.check('#library-all'); await page.click('#library-review'); await p.until((v) => v.library.job, 10000); await p.until((v) => !v.library.job, 300000); if (SHOTS) { fs.mkdirSync(SHOTS, { recursive: true }); await page.screenshot({ path: path.join(SHOTS, 'reviewed.png') }) }
-    const now = await kept(p); assert.deepEqual(builds(now), { reviews: [NEW.solver.build], calculations: [OLD.solver.build] }); assert.deepEqual(now.hands.map((h) => [h.hand.id, h.hand.star, h.hand.tags, h.hand.note, h.review.decisions.length]), before.hands.map((h) => [h.hand.id, h.hand.star, h.hand.tags, h.hand.note, h.review.decisions.length])); await p.quit()
+    const now = await kept(p); assert.deepEqual(builds(now), { reviews: [NEW.solver.build], calculations: [OLD.solver.build] }); assert.ok(now.hands.every((h) => !h.review.notes?.includes(REVIEWED)), 'no review is said to be of an earlier solver any more'); assert.deepEqual(now.hands.map((h) => [h.hand.id, h.hand.star, h.hand.tags, h.hand.note, h.review.decisions.length]), before.hands.map((h) => [h.hand.id, h.hand.star, h.hand.tags, h.hand.note, h.review.decisions.length])); await p.quit()
     return { score: Object.fromEntries(now.hands.map((h, i) => ['hand ' + (i + 1), before.hands[i].review.score + ' -> ' + h.review.score])) }
   },
   async 'portable: with the old program open, the new one only shows that; after closing it and deleting its folder, the new one runs with everything saved'() {
     const at = path.join(C, 'EightMax é portable'), [old, now] = ['old', 'new'].map((n) => path.join(at, n)); for (const x of [old, now]) fs.mkdirSync(x, { recursive: true }); native.unzip(file(BEFORE, /portable.*\.zip$/i), old); native.unzip(file(NOW, /portable.*\.zip$/i), now); const [a, b] = [old, now].map((x) => path.join(x, NAME))
     p = await Program.start(a); isNew(await p.ready(), OLD); const saved = await kept(p); assert.equal(await soon(start([toWindows(path.join(b, EXE)), '--no-browser']).ended, 30000, 'the second program ends'), 0); assert.equal((await p.get('state')).app.build, OLD.build, 'the old one is still the one that runs')
-    await p.quit(); native.remove(a); p = await Program.start(b); const v = await p.ready(); isNew(v); assert.deepEqual(await kept(p), saved); await p.quit(); same(b, NEW); native.remove(at); return { ...counts(saved), build: v.app.build }
+    await p.quit(); native.remove(a); p = await Program.start(b); const v = await p.ready(); isNew(v); assert.deepEqual(await kept(p), told(saved)); await p.quit(); same(b, NEW); native.remove(at); return { ...counts(saved), build: v.app.build }
   },
 }
 

@@ -5,10 +5,13 @@
 const test = require('node:test'), assert = require('node:assert/strict')
 const { until, session, state, proofs, MAX, needs, realSolver, patient, CALM } = require('./helpers.js')
 
-/** More chips than anybody can match are the same bet as all that can be matched, and a bet that is only rounded in another way is that size of the solver. The help names the amount of the solver, the review the one the user has bet; everything else is the same. */
+/** More chips than anybody can match are the same bet as all that can be matched, and a bet that is only rounded in another way is that size of the solver. The help names the amount of the solver, the review the one the user has bet; everything else is the same.
+ *  Only where the river is solved, a bet that is rounded in another way takes the place of the solver's size in the whole calculation. Then the two are equal as far as either of them is sure. */
 const sameBet = (yours, hint, review) => {
   const missing = hint.choices.filter((c) => !review.choices.some((x) => x.type === c.type && x.amount === c.amount)); assert.equal(missing.length, 1); assert.equal(review.choices.length, hint.choices.length)
-  const [{ amount, ...theirs }] = missing, { amount: bet, yours: mark, allIn, ...mine } = yours; assert.ok(theirs.type === 'raise' && mark && (allIn ? amount < bet : Math.abs(amount - bet) <= Math.max(bet / 30, 10)), amount + ' ' + bet); assert.deepEqual(mine, theirs)
+  const [{ amount, ...theirs }] = missing, { amount: bet, yours: mark, allIn, ...mine } = yours; assert.ok(theirs.type === 'raise' && mark && (allIn ? amount < bet : Math.abs(amount - bet) <= Math.max(bet / 30, 10)), amount + ' ' + bet)
+  if (review.method !== 'solved' || amount === bet || allIn) return assert.deepEqual(mine, theirs)
+  for (const x of ['type', 'learned']) assert.equal(mine[x], theirs[x]); assert.ok(Math.abs(mine.ev - theirs.ev) <= 3 * (mine.se + theirs.se), mine.ev + ' ' + theirs.ev)
 }
 const again = (x) => JSON.parse(JSON.stringify(x)), near = (a, b) => Math.abs(a - b) < 1e-6, sum = (list) => list.reduce((a, b) => a + b, 0)
 let ready = null

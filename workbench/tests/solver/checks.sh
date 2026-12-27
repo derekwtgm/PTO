@@ -6,9 +6,11 @@ root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd) part=$1 out=$2; mkdir "
 # The second count sets its numbers beside those of two earlier solvers: the one of the second set of files for the raises, the one of the third set for the all-ins.
 raises=edbae0dbbb76bb4754e4631bdad12eeb2f7c765b allins=7811fc72178b73ef6568408623a4ee06c9a5ce25
 fetch() { git -C "$top" cat-file -e "$1^{commit}" 2>/dev/null || git -C "$top" fetch -q --depth 1 origin "$1"; }
-program() {      # <name> <its folder workbench>: the solver for Linux, with the strategy file beside it. It must be the file that tools/inputs.json names there
+program() {      # <name> <its folder workbench>: the solver for Linux, with the strategy file beside it. Its build id, a check sum of the whole source, must be the one that tools/inputs.json names there. The file itself can have other bytes, because every
+                 # computer links something of its own system into it; then second-count.js same asks the program that was tested, too
   bash "$2/solver/build.sh" "$out/source539.zip" "$out/$1" linux; ln "$out/live541.dat" "$out/$1/linux/"
-  local sum; sum=$(node -p 'require(process.argv[1]).linux["solver/mwcli"].sha256' "$2/tools/inputs.json"); echo "$sum  $out/$1/linux/mwcli" | sha256sum -c - || { echo "This computer makes another program than the one that was tested" >&2; exit 1; }
+  local build sum; build=$(node -p 'require(process.argv[1]).solver.build' "$2/tools/inputs.json"); [ "$build" = "$(cat "$out/$1/build-id.txt")" ] || { echo "This is not build $build" >&2; exit 1; }
+  sum=$(node -p 'require(process.argv[1]).linux["solver/mwcli"].sha256' "$2/tools/inputs.json"); echo "$sum  $out/$1/linux/mwcli" | sha256sum -c - || echo "The same build, but this computer has made a file with other bytes"
 }
 node tools/strategy.js unpack strategy/live541 "$out/live541.dat"
 if [ "$part" != played ]; then

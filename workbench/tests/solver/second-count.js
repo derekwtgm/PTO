@@ -3,6 +3,7 @@
 //   node tests/solver/second-count.js <mwcli> <live541.dat> <result.json> [effort 0..4] [earlier mwcli] [earlier mwcli for the all-ins]      (the numbers of an earlier solver stand beside the new ones; without the last one the same solver is asked everything)
 //   node tests/solver/second-count.js <as above, with both earlier programs> 2/8        only every eighth place, beginning with the second one, for one of eight computers (.github/workflows/m614-checks.yml)
 //   node tests/solver/second-count.js join <result.json> <all these shares ...>
+//   node tests/solver/second-count.js same <result.json> <live541.dat> <places> <the same three programs>        the shares were counted by programs that other computers have made from the same source: do the released ones say the same there?
 // giving-up.js and small-raises.js ask the solver itself what such a raise is worth. There the others answer by heart, as the learned strategy with its rule for raises does, and a mistake in the values could stay hidden.
 // Here everybody who still has to answer decides with every hand they can hold, as at the table, and what the raise brings against these answers is counted with the exact chances of the cards (they stand at the end of live541.dat).
 // That is exact when all give up, and when the last one who can still answer an all-in calls it or gives up. Any other raise over the raise counts as an all-in, which the raiser calls or not, whichever is better. After a call it is only
@@ -69,8 +70,8 @@ function worth(chips, prizes) {
 }
 
 async function secondCount(exe, data, { spots = SPOTS, effort = 1, tell = () => {}, parallel = os.cpus().length } = {}) {
-  const cards = chances(data); let busy = 0; const queue = [], slot = async (work) => { if (busy >= parallel) await new Promise((r) => queue.push(r)); busy++; try { return await work() } finally { busy--; queue.shift()?.() } }
-  const ask = (mode, text) => slot(() => new Promise((done, fail) => { const p = spawn(exe, [mode]); let out = '', why = ''; p.stdout.on('data', (x) => { out += x }); p.stderr.on('data', (x) => { why += x }); p.on('error', fail); p.on('close', (code) => { if (code !== 0) return fail(new Error((why || 'exit ' + code) + ' ' + text)); try { done(JSON.parse(out)) } catch (e) { fail(e) } }); p.stdin.end(text + '\n') }))
+  const cards = chances(data), builds = new Set(); let busy = 0; const queue = [], slot = async (work) => { if (busy >= parallel) await new Promise((r) => queue.push(r)); busy++; try { return await work() } finally { busy--; queue.shift()?.() } }
+  const ask = (mode, text) => slot(() => new Promise((done, fail) => { const p = spawn(exe, [mode]); let out = '', why = ''; p.stdout.on('data', (x) => { out += x }); p.stderr.on('data', (x) => { why += x }); p.on('error', fail); p.on('close', (code) => { if (code !== 0) return fail(new Error((why || 'exit ' + code) + ' ' + text)); try { const x = JSON.parse(out); builds.add(x.build); done(x) } catch (e) { fail(e) } }); p.stdin.end(text + '\n') }))
   const every = (work) => Promise.all(Array.from({ length: KINDS }, (_, k) => work(k))), rows = []
   for (const spot of spots) {
     const [players, bb, prizes, by, before, size] = spot
@@ -115,7 +116,7 @@ async function secondCount(exe, data, { spots = SPOTS, effort = 1, tell = () => 
     const high = Math.max(...bets), risk = to - bets[me], called = 0.15 * (dead + risk + to - high), limit = size === 'a' && !prizes ? Math.round(1000 * (risk + (high <= bets[me] ? 0.15 * dead : 0) - called) / (risk - called + dead)) / 10 : undefined, together = (f) => Math.round(1000 * answer.reduce((n, a) => n * f(a) / 100, 1)) / 10
     rows.push({ ...(spot.kind ? { kind: spot.kind, after: spot.answers } : {}), players, bb, prizes, by, before, to: Math.round(100 * to) / 100, ...(size === 'a' ? { allIn: true } : {}), unit: prizes ? 'percent of the prizes' : 'BB', often: Number(often.toPrecision(3)), gain, error: Math.round(1e4 * error) / 1e4, gainLearned, estimate, ...(limit === undefined ? {} : { limit }), allGiveUp: together((a) => a.givesUp), allGiveUpLearned: together((a) => a.learned.givesUp), most, answers: answer }); tell(rows.at(-1))
   }
-  return { effort, ...summary(rows), rows }
+  return { effort, build: [...builds].join(' '), ...summary(rows), rows }
 }
 /** What all the raises together say. */
 function summary(rows) {
@@ -125,30 +126,40 @@ function summary(rows) {
   const kinds = [...new Set(rows.map((r) => r.kind))].filter(Boolean), per = (what) => Object.fromEntries(kinds.map((kind) => [kind, together(rows.filter((r) => r.kind === kind), what)]))
   return { chips: of('BB'), prizes: of('percent of the prizes'), per100: per('gain'), per100Learned: per('gainLearned') }
 }
+/** What the result file keeps of an all-in as an earlier solver answered it. */
+const short = (r) => ({ gain: r.gain, gainLearned: r.gainLearned, allGiveUp: r.allGiveUp, allGiveUpLearned: r.allGiveUpLearned })
 /** The result file, from all rows of this solver and of the earlier ones. */
-function finished({ program, strategy, effort, rows, allIns, earlier }) {
-  const { chips, prizes } = summary(rows), a = summary(allIns), result = { program, strategy, effort, chips, prizes, rows, per100: a.per100, per100Learned: a.per100Learned, allIns }; if (!earlier) return result
-  const was = summary(earlier.rows), short = (r) => ({ gain: r.gain, gainLearned: r.gainLearned, allGiveUp: r.allGiveUp, allGiveUpLearned: r.allGiveUpLearned }), each = (what) => earlier.rows.map((r) => r[what])
-  return { ...result, earlier: { program: earlier.program, chips: was.chips, prizes: was.prizes, gain: each('gain'), gainLearned: each('gainLearned'), estimate: each('estimate'), programAllIns: earlier.programAllIns, per100: summary(earlier.allIns).per100, allIns: earlier.allIns.map(short) } }
+function finished({ program, build, strategy, effort, rows, allIns, earlier }) {
+  const { chips, prizes } = summary(rows), a = summary(allIns), result = { program, build, strategy, effort, chips, prizes, rows, per100: a.per100, per100Learned: a.per100Learned, allIns }; if (!earlier) return result
+  const was = summary(earlier.rows), each = (what) => earlier.rows.map((r) => r[what])
+  return { ...result, earlier: { program: earlier.program, build: earlier.build, chips: was.chips, prizes: was.prizes, gain: each('gain'), gainLearned: each('gainLearned'), estimate: each('estimate'), programAllIns: earlier.programAllIns, buildAllIns: earlier.buildAllIns, per100: summary(earlier.allIns).per100, allIns: earlier.allIns.map(short) } }
 }
-/** Puts the shares of several computers together again, each place where it belongs. */
+/** Puts the shares of several computers together again, each place where it belongs. Their programs come from the same source: the build id of the solver is a check sum of it. The files themselves can differ, as every computer adds something of its own system. */
 function joined(shares) {
-  const n = shares.length, by = [...shares].sort((a, b) => a.share[0] - b.share[0]), head = (x) => JSON.stringify([x.program, x.strategy, x.effort, x.earlier.program, x.earlier.programAllIns]); if (by.some((x, i) => x.share[1] !== n || x.share[0] !== i + 1)) throw new Error('Shares are missing or stand there twice: ' + by.map((x) => x.share.join('/')).join(', ')); if (by.some((x) => head(x) !== head(by[0]))) throw new Error('The shares were not made with the same programs')
+  const n = shares.length, by = [...shares].sort((a, b) => a.share[0] - b.share[0]), head = (x) => JSON.stringify([x.build, x.strategy, x.effort, x.earlier.build, x.earlier.buildAllIns]), files = (of) => [...new Set(by.map(of))].join(' '); if (by.some((x, i) => x.share[1] !== n || x.share[0] !== i + 1)) throw new Error('Shares are missing or stand there twice: ' + by.map((x) => x.share.join('/')).join(', ')); if (by.some((x) => !x.build || head(x) !== head(by[0]))) throw new Error('The shares were not made with the same programs')
   const all = (of, spots) => spots.map((spot, k) => { const r = of(by[k % n])[Math.floor(k / n)]; if (!r || r.players !== spot[0] || r.bb !== spot[1] || r.by !== spot[3] || r.before !== spot[4] || (r.kind || '') !== (spot.kind || '')) throw new Error('A place is missing: ' + JSON.stringify(spot)); return r })
-  const { program, strategy, effort, earlier } = by[0]; return finished({ program, strategy, effort, rows: all((x) => x.rows, SPOTS), allIns: all((x) => x.allIns, ALLINS), earlier: { program: earlier.program, programAllIns: earlier.programAllIns, rows: all((x) => x.earlier.rows, SPOTS), allIns: all((x) => x.earlier.allIns, ALLINS) } })
+  const { build, strategy, effort, earlier } = by[0]; return finished({ program: files((x) => x.program), build, strategy, effort, rows: all((x) => x.rows, SPOTS), allIns: all((x) => x.allIns, ALLINS), earlier: { program: files((x) => x.earlier.program), build: earlier.build, programAllIns: files((x) => x.earlier.programAllIns), buildAllIns: earlier.buildAllIns, rows: all((x) => x.earlier.rows, SPOTS), allIns: all((x) => x.earlier.allIns, ALLINS) } })
 }
-module.exports = { secondCount, finished, joined, chances, SPOTS, ALLINS }
+/** Asks some places again, spread evenly, with other programs of the same builds, and compares every number. */
+async function same(result, data, places, [now, raises, allIns], { hash, tell = () => {} }) {
+  const spread = (list, n) => Array.from({ length: n }, (_, i) => Math.floor((i + 0.5) * list.length / n)), few = Math.max(1, Math.round(places / 4)), text = (x) => JSON.stringify(x), out = { programs: [now, raises, allIns].map(hash), places: 0, different: 0 }
+  const look = async (exe, build, spots, picked, have, as) => { const { rows, build: is } = await secondCount(exe, data, { spots: picked.map((k) => spots[k]), effort: result.effort }); if (is !== build) throw new Error('This is build ' + is + ', the count was made with ' + build); rows.forEach((r, i) => { const ok = text(as(r)) === text(have(picked[i])); out.places++; if (!ok) out.different++; tell((ok ? 'the same: ' : 'DIFFERENT: ') + text(spots[picked[i]])) }) }
+  const { rows, earlier } = result, value = (r) => [r.gain, r.gainLearned, r.estimate]; await look(now, result.build, SPOTS, spread(SPOTS, few), (k) => rows[k], (r) => r); await look(now, result.build, ALLINS, spread(ALLINS, places - few), (k) => result.allIns[k], (r) => r)
+  await look(raises, earlier.build, SPOTS, spread(SPOTS, few), (k) => [earlier.gain[k], earlier.gainLearned[k], earlier.estimate[k]], value); await look(allIns, earlier.buildAllIns, ALLINS, spread(ALLINS, few), (k) => earlier.allIns[k], short); return out
+}
+module.exports = { secondCount, finished, joined, same, chances, SPOTS, ALLINS }
 
 if (require.main === module) {
-  const joins = process.argv[2] === 'join', [exe, data, file, effort = '1', earlier, earlierAllIns = earlier, share = '1/1'] = process.argv.slice(2), [, i, n] = (/^(\d+)\/(\d+)$/.exec(share) || []).map(Number); if (joins ? !file : !exe || !data || !file || !(i >= 1 && i <= n)) { console.error('See the first lines of tests/solver/second-count.js'); process.exit(2) }
+  const joins = process.argv[2] === 'join', again = process.argv[2] === 'same', [exe, data, file, effort = '1', earlier, earlierAllIns = earlier, share = '1/1'] = process.argv.slice(2), [, i, n] = (/^(\d+)\/(\d+)$/.exec(share) || []).map(Number); if (again ? process.argv.length !== 9 : joins ? !file : !exe || !data || !file || !(i >= 1 && i <= n)) { console.error('See the first lines of tests/solver/second-count.js'); process.exit(2) }
   const tell = (r) => console.log((r.kind ? r.kind + ': ' : '') + r.players + ' players, ' + r.bb + ' BB' + (r.prizes ? ', prizes ' + r.prizes.join('/') : '') + ', ' + (r.before || 'first') + ', ' + r.by + (r.allIn ? ' all-in' : ' raises to ' + r.to) + (r.limit === undefined ? '' : ': all give up ' + r.allGiveUp + ' (by heart ' + r.allGiveUpLearned + ', limit ' + r.limit + ')') + ': brings ' + r.gain + ' ' + r.unit + ' ± ' + r.error + ' per hand (by heart ' + r.gainLearned + ', the solver itself says ' + r.estimate + '), comes up in ' + r.often + ' of 100 hands; ' + r.answers.map((a) => a.seat + ' gives up ' + a.givesUp + ' (learned ' + a.learned.givesUp + '), calls ' + a.calls + ' (' + a.learned.calls + '), raises ' + a.raises + ' (' + a.learned.raises + ')').join('; ') + '; most: ' + r.most.join(', '))
   ;(async () => {
     const hash = (f) => createHash('sha256').update(fs.readFileSync(f)).digest('hex'), save = (to, x) => fs.writeFileSync(to, JSON.stringify(x, null, 1) + '\n'); let result
+    if (again) { const [to, strategy, places, ...programs] = process.argv.slice(3), x = JSON.parse(fs.readFileSync(to, 'utf8')); if (hash(strategy) !== x.strategy) throw new Error('This is another strategy file'); x.same = await same(x, strategy, Number(places), programs, { hash, tell: console.log }); save(to, x); console.log(x.same.places + ' places asked again, ' + x.same.different + ' different'); process.exitCode = x.same.different ? 1 : 0; return }
     if (joins) save(data, result = joined(process.argv.slice(4).map((f) => JSON.parse(fs.readFileSync(f, 'utf8')))))
     else {
-      const mine = (spots) => spots.filter((_, k) => k % n === i - 1), asks = async (program, spots) => (await secondCount(program, data, { spots: mine(spots), effort: Number(effort), tell })).rows
-      const raw = { program: hash(exe), strategy: hash(data), effort: Number(effort), rows: await asks(exe, SPOTS), allIns: await asks(exe, ALLINS) }; if (n === 1) save(file, finished(raw))
-      if (earlier) raw.earlier = { program: hash(earlier), programAllIns: hash(earlierAllIns), rows: await asks(earlier, SPOTS), allIns: await asks(earlierAllIns, ALLINS) }
+      const mine = (spots) => spots.filter((_, k) => k % n === i - 1), asks = (program, spots) => secondCount(program, data, { spots: mine(spots), effort: Number(effort), tell }), both = async (raises, allIns) => { const a = await asks(raises, SPOTS), b = await asks(allIns, ALLINS); return { build: a.build, buildAllIns: b.build, rows: a.rows, allIns: b.rows } }
+      const { buildAllIns, ...now } = await both(exe, exe), raw = { program: hash(exe), strategy: hash(data), effort: Number(effort), ...now }; if (n === 1) save(file, finished(raw))
+      if (earlier) raw.earlier = { program: hash(earlier), programAllIns: hash(earlierAllIns), ...await both(earlier, earlierAllIns) }
       if (n > 1) return save(file, { share: [i, n], ...raw }); save(file, result = finished(raw))
     }
     for (const [text, x] of [['now', result], ['earlier', result.earlier]]) if (x) console.log(text + ': ' + JSON.stringify(x.chips) + ' ' + JSON.stringify(x.prizes))
