@@ -82,7 +82,7 @@ const compared = attempt('comparison', () => comparison(matches, learned, maths)
 
 const best = (solver, players, bb) => maths.parts && maths.parts.best && maths.parts.best.list.find((x) => x.solver === solver && x.players === players && x.bb === bb && !x.prizes), wins = (x) => x ? range(x.wins, x.plusMinus, 1) : '–'
 const manual = fs.readdirSync(release).find((f) => /User-Manual\.pdf$/.test(f)), size = (re) => { const f = fs.readdirSync(release).find((x) => re.test(x)); return f ? num(fs.statSync(path.join(release, f)).size / 1e6) + ' MB' : wrong('Not in the release folder: ' + re) || '–' }
-const stamp = require('../../tools/tree.js').STAMP
+const stamp = new Date()      // the day on which the reports are made
 
 const values = {
   common: { date: new Date(stamp).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }), build: identity.build, 'solver.build': identity.solver.build },
