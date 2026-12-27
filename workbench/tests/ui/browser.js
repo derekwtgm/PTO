@@ -7,6 +7,8 @@ const { Fixture } = require('./fixture.js'), audit = require('./audit.js')
 const SIZES = { laptop: { width: 1366, height: 768 }, desk: { width: 1920, height: 1080 }, large: { width: 3072, height: 1728 } }
 /** What Chromium itself writes when a request fails. Only tests that break the connection or let a request fail allow it. */
 const FAILED_REQUEST = /^error: Failed to load resource: /
+/** The page is asked every so many milliseconds whether it still answers, and may take so many for the answer. */
+const ASK = 10000, ANSWER = 60000
 
 let browser = null
 after(async () => { await browser?.close() })
@@ -52,15 +54,28 @@ async function show(f, { scene = 'idle', tables = 4, config = {}, size = 'desk',
     audit: async (o) => { await d.still(); return page.evaluate(audit, o) },
     /** The page as a reader sees it has no faults. */
     clean: async (where, o) => { const found = await d.audit(o); assert.deepEqual(found, [], where) },
-    close: async () => { await context.close(); await f?.close() },
+    close: async () => { clearInterval(asks); if (!d.lost) await context.close(); await f?.close() },
   }
+  // A headless browser can stop answering for good: its page does nothing any more, not even 1 + 1, and needs no processor time. That is no fault of the app, but the
+  // test would wait for ever. So the page is asked every ten seconds. No answer for a minute: the browser is closed, which ends the test, and ui() repeats it once.
+  let asking = false
+  const asks = setInterval(async () => {
+    if (asking || d.lost) return
+    asking = true; const answers = await Promise.race([page.evaluate(() => true).catch(() => true), new Promise((r) => setTimeout(() => r(false), ANSWER).unref())]); asking = false
+    if (!answers) { d.lost = true; const gone = browser; browser = null; await gone?.close().catch(() => null) }
+  }, ASK).unref()
   return d
 }
 
-/** One test with a window of its own. At the end nothing forbidden may have happened. */
+/** One test with a window of its own. At the end nothing forbidden may have happened. Only when the browser itself was lost is the test repeated, once, and the result says so. */
 const ui = (name, options, run) => test(name, async (t) => {
-  const d = await open(options)
-  try { await run(d, t); assert.deepEqual(d.faults, [], 'messages, errors, blocked content or foreign addresses') } finally { await d.close() }
+  for (let first = true; ; first = false) {
+    const d = await open(options)
+    try { await run(d, t); assert.deepEqual(d.faults, [], 'messages, errors, blocked content or foreign addresses'); return } catch (e) {
+      if (!d.lost || !first) throw e
+      t.diagnostic('The test browser had stopped answering. It was started again, and this test was repeated from its beginning.')
+    } finally { await d.close() }
+  }
 })
 
 module.exports = { open, ui, SIZES, FAILED_REQUEST }
